@@ -26,6 +26,8 @@ pub enum Error {
     },
     #[error(" insertion position {position} is out of range (expected 1 through {last})")]
     Position { last: usize, position: usize },
+    #[error(" removal position {position} is out of range (plan has {count} phases)")]
+    RemovePosition { position: usize, count: usize },
     #[error("{line}: {message}")]
     Structure { line: usize, message: String },
     #[error(" phase title must be a single non-empty line")]
@@ -136,19 +138,39 @@ pub fn prune(source: &str) -> Result<Option<String>, Error> {
     {
         return Ok(None);
     }
+    let updated = retain(source, &plan, |_, phase| phase.status == Status::Open)?;
+    let replacement = Some(updated);
+    Ok(replacement)
+}
+
+pub fn remove(source: &str, position: num::NonZeroUsize) -> Result<String, Error> {
+    let plan = parse(source)?;
+    let count = plan.phases.len();
+    let position = position.get();
+    if position > count {
+        return Err(Error::RemovePosition { position, count });
+    }
+    retain(source, &plan, |index, _| index + 1 != position)
+}
+
+fn retain(
+    source: &str,
+    plan: &Plan,
+    keep: impl Fn(usize, &Phase) -> bool,
+) -> Result<String, Error> {
     let length = source.len();
     let mut updated = String::with_capacity(length);
     let mut cursor = 0;
     let mut number: usize = 1;
-    let mut phases = plan.phases.iter().peekable();
-    while let Some(phase) = phases.next() {
+    let mut phases = plan.phases.iter().enumerate().peekable();
+    while let Some((index, phase)) = phases.next() {
         let start = line_start(source, phase.start)?;
         append(&mut updated, source, cursor..start)?;
         let end = match phases.peek() {
-            Some(next) => line_start(source, next.start)?,
+            Some((_, next)) => line_start(source, next.start)?,
             None => line_start(source, plan.blocker)?,
         };
-        if phase.status == Status::Open {
+        if keep(index, phase) {
             append(&mut updated, source, start..phase.number.start)?;
             let digits = number.to_string();
             updated.push_str(&digits);
@@ -159,8 +181,7 @@ pub fn prune(source: &str) -> Result<Option<String>, Error> {
     }
     append(&mut updated, source, cursor..length)?;
     check(&updated)?;
-    let replacement = Some(updated);
-    Ok(replacement)
+    Ok(updated)
 }
 
 pub(in crate::core) fn line_start(source: &str, offset: usize) -> Result<usize, Error> {

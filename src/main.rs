@@ -5,7 +5,7 @@ mod utils;
 use std::{num, path, process::ExitCode};
 
 use clap::Parser as _;
-use commands::{check, insert, move_phase, prune, version};
+use commands::{check, insert, move_phase, prune, remove, version};
 use utils::replace_file;
 
 const PLAN_FILE: &str = "PLAN.md";
@@ -48,6 +48,13 @@ enum Command {
         #[arg(long, help = "Print the proposed plan without writing it")]
         dry_run: bool,
     },
+    #[command(about = "Remove a phase and renumber later phases")]
+    Remove {
+        #[arg(help = "Phase position, starting at 1")]
+        position: num::NonZeroUsize,
+        #[arg(long, help = "Print the proposed plan without writing it")]
+        dry_run: bool,
+    },
     #[command(about = "Show version and build metadata")]
     Version,
 }
@@ -85,6 +92,11 @@ async fn main() -> ExitCode {
         Some(Command::Prune { dry_run }) => {
             let mode = edit_mode(dry_run);
             let result = prune::run(file, mode).await;
+            edit_result(result)
+        }
+        Some(Command::Remove { position, dry_run }) => {
+            let mode = edit_mode(dry_run);
+            let result = remove::run(file, position, mode).await;
             edit_result(result)
         }
         Some(Command::Version) => {

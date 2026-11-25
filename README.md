@@ -62,6 +62,17 @@ Both positions refer to existing phases and start at 1. `plan move 1 3` places t
 
 `--dry-run` prints the proposed plan without writing it. Applying a move saves the original in `.plan/` before replacing `PLAN.md`. Moving a phase to its current position produces no output and creates no backup.
 
+## Remove a phase
+
+```sh
+plan remove 2 --dry-run
+plan remove 2
+```
+
+The position refers to an existing phase and starts at 1. Later headings are renumbered, but references in prose stay unchanged.
+
+`--dry-run` prints the proposed plan without writing it. Applying a removal saves the original in `.plan/` before replacing `PLAN.md`.
+
 ## Licence
 
 Licensed under the [EUPL 1.2](LICENSE).
