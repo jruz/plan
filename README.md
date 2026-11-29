@@ -14,15 +14,13 @@ plan check
 
 The checker requires:
 
-- Frontmatter delimited by `---`, with one non-negative `iteration` and one positive `max_iterations`.
-- A `# Plan: <title>` heading, an introductory bullet list, and a `## Specs` section.
+- A `# PLAN` heading.
 - Sequential `## Phase N: <title>` headings starting at 1.
-- A one-line phase description followed by `### Specs`, `### Files`, `### Todolist`, and `### Acceptance Criteria`, in that order.
-- Markdown links in non-empty spec lists.
-- One backticked path per file bullet.
-- Non-empty todo and acceptance checklists using single-line `- [ ]` or `- [x]` items.
-- `---` separators after the plan-level specs and after each phase.
+- A `### Todolist` section in each phase.
+- A `### Acceptance Criteria` section in each phase.
+- Non-empty checklists using single-line `- [ ]` or `- [x]` items.
 - A final `## Blocker` section, even if the plan has no phases.
+- No other content outside the blocker section.
 
 ## Remove completed phases
 

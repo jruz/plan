@@ -20,7 +20,6 @@ pub enum Kind<'source> {
 
 pub struct Item<'source> {
     pub checked: Option<bool>,
-    pub has_link: bool,
     pub offset: usize,
     pub text: &'source str,
 }
@@ -50,21 +49,14 @@ pub fn blocks(source: &str, offset: usize) -> Result<Vec<Block<'_>>, Error> {
                     kind: Kind::List(items),
                     ..
                 }) = blocks.last_mut()
+                    && matches!(tag, md::Tag::Item)
                 {
-                    if matches!(tag, md::Tag::Item) {
-                        let text = body.get(span).ok_or(range_error)?;
-                        items.push(Item {
-                            offset: start,
-                            text,
-                            checked: None,
-                            has_link: false,
-                        });
-                    }
-                    if matches!(tag, md::Tag::Link { .. })
-                        && let Some(item) = items.last_mut()
-                    {
-                        item.has_link = true;
-                    }
+                    let text = body.get(span).ok_or(range_error)?;
+                    items.push(Item {
+                        offset: start,
+                        text,
+                        checked: None,
+                    });
                 }
                 depth += 1;
             }
@@ -85,6 +77,14 @@ pub fn blocks(source: &str, offset: usize) -> Result<Vec<Block<'_>>, Error> {
                     offset: start,
                     text,
                     kind: Kind::Rule,
+                });
+            }
+            md::Event::Text(_) | md::Event::Html(_) | md::Event::InlineHtml(_) if depth == 0 => {
+                let text = body.get(span).ok_or(range_error)?;
+                blocks.push(Block {
+                    offset: start,
+                    text,
+                    kind: Kind::Other,
                 });
             }
             md::Event::Text(_)

@@ -3,7 +3,6 @@ use std::num;
 use super::markdown;
 use super::plan::{
     Error, PHASE_PREFIX, Sections, Violation, append, at_line, check, line_start, parse, phase,
-    separator,
 };
 
 #[derive(Clone, Copy)]
@@ -68,12 +67,6 @@ fn starter(title: &str, position: usize, newline: &str) -> Result<String, Error>
     let lines = [
         heading.as_str(),
         "",
-        "Describe the outcome of this phase.",
-        "",
-        "### Specs",
-        "",
-        "### Files",
-        "",
         "### Todolist",
         "",
         "- [ ] Define the implementation steps.",
@@ -81,8 +74,6 @@ fn starter(title: &str, position: usize, newline: &str) -> Result<String, Error>
         "### Acceptance Criteria",
         "",
         "- [ ] Define how to verify the outcome.",
-        "",
-        "---",
         "",
         "",
     ];
@@ -112,10 +103,6 @@ fn import(source: &str, position: usize, newline: &str) -> Result<String, Error>
         Ok(phase) => phase,
         Err(issue) => return fragment_error(source, issue),
     };
-    let needs_separator = sections.remaining.is_empty();
-    if !needs_separator && let Err(issue) = separator(&mut sections) {
-        return fragment_error(source, issue);
-    }
     if !sections.remaining.is_empty() {
         return Err(Error::FragmentCount);
     }
@@ -124,10 +111,6 @@ fn import(source: &str, position: usize, newline: &str) -> Result<String, Error>
     let digits = position.to_string();
     updated.push_str(&digits);
     append(&mut updated, source, phase.number.end..end)?;
-    if needs_separator {
-        separate(&mut updated, newline);
-        updated.push_str("---");
-    }
     separate(&mut updated, newline);
     Ok(updated)
 }

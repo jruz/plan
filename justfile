@@ -27,6 +27,14 @@ test:
 run *ARGS='':
     just rust::run {{ ARGS }}
 
+skill-sync:
+    rsync \
+        --archive \
+        --delete \
+        --verbose \
+        skills/plan-md/ \
+        ~/dev/projects/agent-config/skills/plan-md/
+
 [positional-arguments]
 release +ARGS:
     nu scripts/release.nu "$@"

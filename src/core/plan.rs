@@ -2,7 +2,7 @@ use std::{iter, num, ops};
 
 use pulldown_cmark::HeadingLevel;
 
-use super::{frontmatter, markdown};
+use super::markdown;
 
 pub(in crate::core) const PHASE_PREFIX: &str = "## Phase ";
 
@@ -203,17 +203,7 @@ pub(in crate::core) fn append(
 }
 
 pub(in crate::core) fn parse(source: &str) -> Result<Plan, Error> {
-    let body = match frontmatter::body(source) {
-        Ok(offset) => offset,
-        Err(issue) => {
-            let (offset, error) = issue;
-            let message = error.to_string();
-            let violation = Violation { message, offset };
-            let diagnostic = at_line(source, violation);
-            return Err(diagnostic);
-        }
-    };
-    let blocks = markdown::blocks(source, body)?;
+    let blocks = markdown::blocks(source, 0)?;
     let mut sections = Sections {
         remaining: &blocks,
         end: source.len(),
@@ -262,7 +252,7 @@ fn take<'blocks, 'source>(
 
 fn heading(block: &markdown::Block<'_>, level: HeadingLevel, text: &str) -> bool {
     matches!(block.kind, markdown::Kind::Heading(actual) if actual == level)
-        && block.text.trim_end() == text
+        && block.text.trim_end_matches(['\r', '\n']) == text
 }
 
 fn section(
@@ -272,29 +262,6 @@ fn section(
 ) -> Result<(), Violation> {
     let message = format!("expected `{text}`");
     take(sections, &message, |block| heading(block, level, text))?;
-    Ok(())
-}
-
-pub(in crate::core) fn separator(sections: &mut Sections<'_, '_>) -> Result<(), Violation> {
-    take(sections, "expected `---` section separator", |block| {
-        matches!(block.kind, markdown::Kind::Rule) && block.text.trim_end() == "---"
-    })?;
-    Ok(())
-}
-
-fn optional_list(
-    sections: &mut Sections<'_, '_>,
-    message: &str,
-    accepts: impl Fn(&markdown::Item<'_>) -> bool,
-) -> Result<(), Violation> {
-    if let Some((block, rest)) = sections.remaining.split_first()
-        && let markdown::Kind::List(items) = &block.kind
-    {
-        if let Some(item) = items.iter().find(|item| !accepts(item)) {
-            return invalid(item.offset, message);
-        }
-        sections.remaining = rest;
-    }
     Ok(())
 }
 
@@ -308,6 +275,9 @@ fn checklist(sections: &mut Sections<'_, '_>, name: &str) -> Result<Status, Viol
         return invalid(block.offset, message);
     };
     let mut status = Status::Complete;
+    if items.is_empty() {
+        return invalid(block.offset, message);
+    }
     for item in items {
         let prefix = match item.checked {
             Some(true) => "- [x] ",
@@ -330,22 +300,10 @@ fn checklist(sections: &mut Sections<'_, '_>, name: &str) -> Result<Status, Viol
 }
 
 fn validate(sections: &mut Sections<'_, '_>) -> Result<Plan, Violation> {
-    take(sections, "expected `# Plan: <title>`", |block| {
+    take(sections, "expected `# PLAN`", |block| {
         matches!(block.kind, markdown::Kind::Heading(HeadingLevel::H1))
-            && block
-                .text
-                .trim_end()
-                .strip_prefix("# Plan: ")
-                .is_some_and(|title| !title.trim().is_empty())
+            && block.text.trim_end_matches(['\r', '\n']) == "# PLAN"
     })?;
-    take(sections, "expected an introductory bullet list", |block| {
-        matches!(block.kind, markdown::Kind::List(_))
-    })?;
-    section(sections, HeadingLevel::H2, "## Specs")?;
-    optional_list(sections, "expected a Markdown spec link", |item| {
-        item.has_link
-    })?;
-    separator(sections)?;
 
     let mut phases = Vec::new();
     while let Some(block) = sections.remaining.first() {
@@ -354,7 +312,6 @@ fn validate(sections: &mut Sections<'_, '_>) -> Result<Plan, Violation> {
         }
         let number = phases.len() + 1;
         let phase = phase(sections, number)?;
-        separator(sections)?;
         phases.push(phase);
     }
     let blocker = take(sections, "expected `## Blocker`", |block| {
@@ -389,29 +346,10 @@ pub(in crate::core) fn phase(
         matches!(block.kind, markdown::Kind::Heading(HeadingLevel::H2))
             && block
                 .text
-                .trim_end()
+                .trim_end_matches(['\r', '\n'])
                 .strip_prefix(prefix)
                 .is_some_and(|title| !title.trim().is_empty())
     })?;
-    take(sections, "expected a one-line phase description", |block| {
-        matches!(block.kind, markdown::Kind::Paragraph) && !block.text.trim_end().contains('\n')
-    })?;
-    section(sections, HeadingLevel::H3, "### Specs")?;
-    optional_list(sections, "expected a Markdown spec link", |item| {
-        item.has_link
-    })?;
-    section(sections, HeadingLevel::H3, "### Files")?;
-    optional_list(
-        sections,
-        "expected one backticked file path per bullet",
-        |item| {
-            item.text
-                .trim_end()
-                .strip_prefix("- `")
-                .and_then(|text| text.strip_suffix('`'))
-                .is_some_and(|path| !path.trim().is_empty() && !path.contains(['`', '\n']))
-        },
-    )?;
     let todos = checklist(sections, "### Todolist")?;
     let criteria = checklist(sections, "### Acceptance Criteria")?;
     let status = match (todos, criteria) {

@@ -1,32 +1,6 @@
----
-iteration: 1
-max_iterations: 20
----
-
-# Plan: Document the CLI
-
-- Show new users how to validate their first plan.
-- Mark each todo complete immediately after finishing it.
-- Review: after each phase.
-- Commits: after each phase.
-
-## Specs
-
-- [CLI reference](README.md)
-
----
+# PLAN
 
 ## Phase 1: Explain validation
-
-Document how to run the checker and read its diagnostics.
-
-### Specs
-
-- [Check command](README.md#check-a-plan)
-
-### Files
-
-- `README.md`
 
 ### Todolist
 
@@ -38,20 +12,9 @@ Document how to run the checker and read its diagnostics.
 - [x] `plan check` accepts a valid plan.
 - [x] `just check` passes.
 - [x] `just test` passes.
-
----
+- [x] `slop-detector` passes.
 
 ## Phase 2: Add troubleshooting guidance
-
-Show how to fix an out-of-order phase number.
-
-### Specs
-
-- [Check command](README.md#check-a-plan)
-
-### Files
-
-- `README.md`
 
 ### Todolist
 
@@ -64,7 +27,6 @@ Show how to fix an out-of-order phase number.
 - [ ] `plan check` accepts the corrected example.
 - [ ] `just check` passes.
 - [ ] `just test` passes.
-
----
+- [ ] `slop-detector` passes.
 
 ## Blocker

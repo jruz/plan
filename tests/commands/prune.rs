@@ -94,7 +94,7 @@ fn dry_run_prints_the_same_plan_that_apply_writes() {
     let rules = fs::read_to_string(ignore).expect("read ignore rules");
     assert_eq!(rules, "*\n");
 
-    let second_source = REFERENCE.replace("# Plan:", "# Plan: Updated");
+    let second_source = REFERENCE.replace("## Blocker", "## Blocker\n\nUpdated blocker note.");
     fs::write(&file, &second_source).expect("write second plan");
     let second = apply_and_read_backup(root, &second_source);
     assert_ne!(first, second);

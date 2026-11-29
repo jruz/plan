@@ -1,0 +1,63 @@
+---
+name: plan-md
+description: Create and maintain phased implementation plans in PLAN.md.
+---
+
+# Plan
+
+Keep `PLAN.md` at the workspace root and out of version control.
+
+## Format
+
+```markdown
+# PLAN
+
+## Phase 1: Outcome
+
+### Todolist
+
+- [ ] Complete one action.
+
+### Acceptance Criteria
+
+- [ ] Verify the outcome.
+- [ ] `just check` passes.
+- [ ] `just test` passes.
+- [ ] `slop-detector` passes.
+
+## Blocker
+```
+
+## Planning
+
+- Define phases as independently verifiable outcomes.
+- Number phases sequentially from 1.
+- Keep each todo short and actionable.
+- Agree with the user on how to verify each phase.
+- Prefer integration tests when practical.
+- `just check` must pass for every phase.
+- `just test` must pass for every phase.
+- `slop-detector` must pass for every phase.
+- Run `plan check` after creating or editing the plan.
+
+## Implementation
+
+- Work on the first unchecked todo.
+- Mark each todo complete immediately.
+- Update the plan when requirements change.
+- Verify all acceptance criteria before completing a phase.
+- Stage the phase changes for review after the criteria pass.
+- Leave unrelated files and hunks unstaged.
+- Wait for review before starting the next phase.
+
+## Blockers
+
+- Keep `## Blocker` empty until work is blocked.
+- Record what failed and what the user needs to resolve.
+- Stop work until the blocker is cleared.
+
+## CLI
+
+- Run `plan <command> --help` for command options.
+- Preview destructive commands with `--dry-run`.
+- Restore the printed snapshot to undo an applied edit.

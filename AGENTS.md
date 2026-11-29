@@ -38,6 +38,12 @@
 - Show what would change without applying any changes in dry-run mode.
 - Back up `PLAN.md` before any command replaces it.
 
+## Skill
+
+- `skills/plan-md/` is the source of truth for the global `plan-md` skill.
+- Update the skill whenever a command or the PLAN.md format changes.
+- `just skill-sync` replaces the global copy with this one.
+
 ## Configuration tools
 
 - `just tools::check` validates configuration changes.

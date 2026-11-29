@@ -3,7 +3,7 @@ use std::{fs, path, process};
 use crate::utils::binary::{stderr, stdout};
 
 const REFERENCE: &str = include_str!("../../PLAN.example.md");
-const FRAGMENT: &str = "## Phase 42: Import me\n\nKeep the words Phase 42 here.\n\n### Specs\n\n- [Spec](spec.md)\n\n### Files\n\n- `src/main.rs`\n\n### Todolist\n\n- [x] Draft the change.\n\n### Acceptance Criteria\n\n- [ ] Test the change.";
+const FRAGMENT: &str = "## Phase 42: Import me\n\n### Todolist\n\n- [x] Draft the change.\n\n### Acceptance Criteria\n\n- [ ] Test the change.";
 
 fn run(root: &path::Path, arguments: &[&str]) -> process::Output {
     process::Command::new(env!("CARGO_BIN_EXE_plan"))

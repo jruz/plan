@@ -2,25 +2,12 @@ use std::{env, fs, process};
 
 use crate::utils::binary::{stderr, stdout};
 
-const PLAN: &str = "---\n\
-iteration: 1\n\
-max_iterations: 20\n\
----\n\n\
-# Plan: Caf\u{e9} release\n\n\
-- Ship the release.\n\n\
-## Specs\n\n\
-- [Release](release.md)\n\n\
----\n\n\
+const PLAN: &str = "# PLAN\n\
 ## Phase 1: Build\n\n\
-Build the package.\n\n\
-### Specs\n\n\
-### Files\n\n\
-- `src/main.rs`\n\n\
 ### Todolist\n\n\
 - [ ] Compile.\n\n\
 ### Acceptance Criteria\n\n\
 - [x] Run the tests.\n\n\
----\n\n\
 ## Blocker\n\n\
 ```markdown\n\
 ## Phase 99: Example only\n\
@@ -47,6 +34,10 @@ fn checks_valid_and_invalid_plans_without_writing() {
     for source in [
         PLAN.to_string(),
         PLAN.replace('\n', "\r\n"),
+        PLAN.replace(
+            "```markdown",
+            "<!-- blocker comment -->\n\nBlocker note.\n\n```markdown",
+        ),
         reference.to_string(),
     ] {
         fs::write(&file, &source).expect("write fixture");
@@ -58,34 +49,51 @@ fn checks_valid_and_invalid_plans_without_writing() {
         assert_eq!(unchanged, source);
     }
     let cases = [
+        ("# Plan", "1: expected `# PLAN`"),
+        ("# PLAN   ", "1: expected `# PLAN`"),
         (
-            "iteration: 1",
-            "iteration: nope",
-            "2: expected a whole number",
+            "---\niteration: 1\nmax_iterations: 2\n---\n\n# PLAN\n\n## Blocker\n",
+            "1: expected `# PLAN`",
         ),
-        ("## Phase 1:", "## Phase 3:", "16: expected `## Phase 1:"),
-        ("### Files", "### Paths", "22: expected `### Files`"),
+        ("# PLAN\n\nIntro\n", "3: expected `## Phase 1:"),
+        ("# PLAN\n\n## Specs\n", "3: expected `## Phase 1:"),
         (
-            "- [ ] Compile.",
-            "- [X] Compile.",
-            "28: expected a checklist",
+            "# PLAN\n\n## Phase 2: Build\n\n### Todolist\n\n- [ ] Compile.\n\n### Acceptance Criteria\n\n- [ ] Test.\n\n## Blocker\n",
+            "3: expected `## Phase 1:",
         ),
         (
-            "- [x] Run the tests.\n\n---",
-            "- [x] Run the tests.",
-            "34: expected `---`",
+            "# PLAN\n\n## Phase 1: Build\n\n### Todolist\n\n- [ ] Compile.\n\n### Acceptance Criteria\n\n## Blocker\n",
+            "11: expected a checklist",
         ),
-        ("## Blocker", "## Missing", "36: expected `## Phase 2:"),
+        (
+            "# PLAN\n\n## Phase 1: Build\n\nDescription\n\n### Todolist\n\n- [ ] Compile.\n\n### Acceptance Criteria\n\n- [ ] Test.\n\n## Blocker\n",
+            "5: expected `### Todolist`",
+        ),
+        (
+            "# PLAN\n\n## Phase 1: Build\n\n### Todolist\n\n- [ ] Compile.\n\n### Acceptance Criteria\n\n- [ ] Test.\n\n---\n\n## Blocker\n",
+            "13: expected `## Phase 2:",
+        ),
+        (
+            "# PLAN\n\n<!-- extra -->\n\n## Blocker\n",
+            "3: expected `## Phase 1:",
+        ),
+        (
+            "# PLAN\n\nExtra text\n\n## Blocker\n",
+            "3: expected `## Phase 1:",
+        ),
+        (
+            "# PLAN\n\n## Phase 1: Build\n\n### Todolist\n\n- [ ] Compile.\n\n### Acceptance Criteria\n\n- [ ] Test.\n\n<!-- outside blocker -->\n\n## Blocker\n",
+            "13: expected `## Phase 2:",
+        ),
     ];
-    for (original, replacement, expected) in cases {
-        let source = PLAN.replace(original, replacement);
-        fs::write(&file, &source).expect("write invalid fixture");
+    for (source, expected) in cases {
+        fs::write(&file, source).expect("write invalid fixture");
         let output = check(&directory);
         let code: i32 = 1;
         assert_eq!(output.status.code(), Some(code));
         let diagnostic = stderr(&output);
-        let prefix = format!("PLAN.md:{expected}");
-        assert!(diagnostic.starts_with(&prefix), "{diagnostic}");
+        let expected = format!("PLAN.md:{expected}");
+        assert!(diagnostic.starts_with(&expected), "{diagnostic}");
         let unchanged = fs::read_to_string(&file).expect("read invalid fixture");
         assert_eq!(unchanged, source);
     }
