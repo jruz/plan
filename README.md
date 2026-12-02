@@ -12,6 +12,15 @@ plan check
 
 Use `--json` for machine-readable diagnostics or `--json-schema` for the report schema.
 
+## Fix a plan
+
+```sh
+plan fix --dry-run
+plan fix
+```
+
+Review the preview before applying changes. Unrecognized content is discarded and the original plan is backed up.
+
 ## Insert a phase
 
 ```sh

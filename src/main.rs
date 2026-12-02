@@ -5,7 +5,7 @@ mod utils;
 use std::{num, path, process::ExitCode};
 
 use clap::Parser as _;
-use commands::{check, insert, move_phase, prune, remove, version};
+use commands::{check, fix, insert, move_phase, prune, remove, version};
 use utils::replace_file;
 
 const PLAN_FILE: &str = "PLAN.md";
@@ -25,6 +25,14 @@ enum Command {
         json: bool,
         #[arg(long)]
         json_schema: bool,
+    },
+    #[command(
+        about = "Rebuild PLAN.md, discarding unrecognized content",
+        long_about = "Rebuild PLAN.md, discarding unrecognized content. Backs up PLAN.md before writing changes."
+    )]
+    Fix {
+        #[arg(long, help = "Print the proposed plan without writing it")]
+        dry_run: bool,
     },
     #[command(about = "Insert a phase and renumber later phases", group(clap::ArgGroup::new("phase-input").required(true).args(["title", "from"])))]
     Insert {
@@ -104,6 +112,11 @@ async fn main() -> ExitCode {
                     ExitCode::from(2)
                 }
             };
+        }
+        Some(Command::Fix { dry_run }) => {
+            let mode = edit_mode(dry_run);
+            let result = fix::run(file, mode).await;
+            edit_result(result)
         }
         Some(Command::Insert {
             position,

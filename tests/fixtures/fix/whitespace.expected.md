@@ -1,0 +1,13 @@
+# PLAN
+
+## Phase 1: Whitespace
+
+### Todolist
+
+- [ ] Keep `a  b` and  spacing with `c  d`.
+
+### Acceptance Criteria
+
+- [x] Check `x  y`.
+
+## Blocker
