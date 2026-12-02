@@ -48,7 +48,10 @@ enum Command {
         #[arg(long, help = "Print the proposed plan without writing it")]
         dry_run: bool,
     },
-    #[command(about = "Remove completed phases and renumber the rest")]
+    #[command(
+        about = "Remove completed phases and renumber the rest",
+        long_about = "Remove completed phases and renumber the rest. Backs up PLAN.md before writing changes."
+    )]
     Prune {
         #[arg(long, help = "Print the proposed plan without writing it")]
         dry_run: bool,
