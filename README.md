@@ -10,6 +10,8 @@ See [PLAN.example.md](PLAN.example.md) for the plan format.
 plan check
 ```
 
+Use `--json` for machine-readable diagnostics or `--json-schema` for the report schema.
+
 ## Insert a phase
 
 ```sh

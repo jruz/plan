@@ -23,6 +23,174 @@ fn check(directory: &std::path::Path) -> process::Output {
 }
 
 #[test]
+fn json_report_and_schema_work_without_a_plan() {
+    let directory = env::temp_dir().join(format!("plan-json-check-{}", process::id()));
+    fs::create_dir_all(&directory).expect("create fixture directory");
+    let run = |argument: &str| {
+        process::Command::new(env!("CARGO_BIN_EXE_plan"))
+            .current_dir(&directory)
+            .args(["check", argument])
+            .output()
+            .expect("run plan check")
+    };
+    let schema = run("--json-schema");
+    assert!(schema.status.success());
+    let schema_json: serde_json::Value =
+        serde_json::from_slice(&schema.stdout).expect("parse schema");
+    assert_eq!(schema_json.get("type"), Some(&serde_json::json!("object")));
+    let missing = run("--json");
+    let failure: i32 = 2;
+    assert_eq!(missing.status.code(), Some(failure));
+    assert_eq!(stderr(&missing), "");
+    let missing_json: serde_json::Value =
+        serde_json::from_slice(&missing.stdout).expect("parse report");
+    assert_eq!(
+        missing_json.get("file"),
+        Some(&serde_json::json!("PLAN.md"))
+    );
+    let diagnostic = missing_json.pointer("/diagnostics/0").expect("diagnostic");
+    assert_eq!(
+        diagnostic.get("code"),
+        Some(&serde_json::json!("read_error"))
+    );
+    assert_eq!(diagnostic.get("line"), Some(&serde_json::Value::Null));
+    let file = directory.join("PLAN.md");
+    fs::write(file, PLAN).expect("write fixture");
+    let valid = run("--json");
+    assert!(valid.status.success());
+    let valid_json: serde_json::Value =
+        serde_json::from_slice(&valid.stdout).expect("parse report");
+    assert_eq!(valid_json.get("diagnostics"), Some(&serde_json::json!([])));
+    fs::remove_dir_all(directory).expect("remove fixture directory");
+}
+
+#[test]
+fn reports_independent_errors_across_phases() {
+    let directory = env::temp_dir().join(format!("plan-recovery-{}", process::id()));
+    fs::create_dir_all(&directory).expect("create fixture directory");
+    let file = directory.join("PLAN.md");
+    let source = "# PLAN\n\n## Phase 9: Bad number\n\n### Todolist\n\n- invalid one\n- invalid two\n\n### Acceptance Criteria\n\n- invalid three\n\n## Phase 2: Next\n\n### Todolist\n\n- invalid four\n\n### Acceptance Criteria\n\n- [ ] Good\n\n## Blocker\n\n```markdown\n## Phase 99: Example\n```\n";
+    fs::write(file, source).expect("write fixture");
+    let output = process::Command::new(env!("CARGO_BIN_EXE_plan"))
+        .current_dir(&directory)
+        .args(["check", "--json"])
+        .output()
+        .expect("run plan check");
+    let failure: i32 = 1;
+    assert_eq!(output.status.code(), Some(failure));
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("parse report");
+    let lines = report
+        .get("diagnostics")
+        .and_then(serde_json::Value::as_array)
+        .expect("diagnostics");
+    let actual: Vec<_> = lines
+        .iter()
+        .map(|item| item.get("line").expect("line"))
+        .collect();
+    let expected_lines: [u64; 5] = [3, 7, 8, 12, 18];
+    let expected = serde_json::json!(expected_lines);
+    let expected = expected.as_array().expect("expected lines");
+    let expected: Vec<_> = expected.iter().collect();
+    assert_eq!(actual, expected);
+    fs::remove_dir_all(directory).expect("remove fixture directory");
+}
+
+#[test]
+fn reports_invalid_items_under_bare_phase_heading() {
+    let directory = tempfile::tempdir().expect("create fixture directory");
+    let source = "# PLAN\n\n## Phase\n\n### Todolist\n\n- invalid one\n- invalid two\n\n### Acceptance Criteria\n\n- invalid three\n\n## Phase 2: Next\n\n### Todolist\n\n- invalid four\n\n### Acceptance Criteria\n\n- [ ] Good\n\n## Blocker\n";
+    let path = directory.path();
+    let file = path.join("PLAN.md");
+    fs::write(file, source).expect("write fixture");
+    let output = process::Command::new(env!("CARGO_BIN_EXE_plan"))
+        .current_dir(path)
+        .args(["check", "--json"])
+        .output()
+        .expect("run plan check");
+    let failure: i32 = 1;
+    assert_eq!(output.status.code(), Some(failure));
+    assert_eq!(stderr(&output), "");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("parse report");
+    let diagnostics = report
+        .get("diagnostics")
+        .and_then(serde_json::Value::as_array)
+        .expect("diagnostics");
+    let actual: Vec<_> = diagnostics
+        .iter()
+        .map(|item| {
+            let line = item
+                .get("line")
+                .and_then(serde_json::Value::as_u64)
+                .expect("line");
+            let code = item
+                .get("code")
+                .and_then(serde_json::Value::as_str)
+                .expect("code");
+            (line, code)
+        })
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            (3, "invalid_phase_heading"),
+            (7, "invalid_checklist_item"),
+            (8, "invalid_checklist_item"),
+            (12, "invalid_checklist_item"),
+            (18, "invalid_checklist_item"),
+        ]
+    );
+}
+
+#[test]
+fn reports_missing_sections_and_headings_after_blocker() {
+    let directory = tempfile::tempdir().expect("create fixture directory");
+    let source = "# Plan\n\n## Phase 7: First\n\n### Todolist\n\n- not a task\n\n\
+## Phase 2: Second\n\n### Todolist\n\n- [ ] Good\n\n### Acceptance Criteria\n\n- [ ] Good\n\n\
+## Blocker\n\n## Unexpected\n\n# Also unexpected\n\n```markdown\n## Phase 99: Example\n```\n";
+    let path = directory.path();
+    let file = path.join("PLAN.md");
+    fs::write(file, source).expect("write fixture");
+    let output = process::Command::new(env!("CARGO_BIN_EXE_plan"))
+        .current_dir(path)
+        .args(["check", "--json"])
+        .output()
+        .expect("run plan check");
+    let failure: i32 = 1;
+    assert_eq!(output.status.code(), Some(failure));
+    assert_eq!(stderr(&output), "");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("parse report");
+    let diagnostics = report
+        .get("diagnostics")
+        .and_then(serde_json::Value::as_array)
+        .expect("diagnostics");
+    let actual: Vec<_> = diagnostics
+        .iter()
+        .map(|item| {
+            let line = item
+                .get("line")
+                .and_then(serde_json::Value::as_u64)
+                .expect("line");
+            let code = item
+                .get("code")
+                .and_then(serde_json::Value::as_str)
+                .expect("code");
+            (line, code)
+        })
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            (1, "invalid_plan_heading"),
+            (3, "invalid_phase_heading"),
+            (7, "invalid_checklist_item"),
+            (9, "missing_acceptance_criteria"),
+            (21, "section_after_blocker"),
+            (23, "section_after_blocker"),
+        ]
+    );
+}
+
+#[test]
 fn checks_valid_and_invalid_plans_without_writing() {
     let temp = env::temp_dir();
     let pid = process::id();

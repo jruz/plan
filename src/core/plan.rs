@@ -5,6 +5,10 @@ use pulldown_cmark::HeadingLevel;
 use super::markdown;
 
 pub(in crate::core) const PHASE_PREFIX: &str = "## Phase ";
+const BLOCKER_LAST: &str = "`## Blocker` must be the last top-level section";
+const CHECKLIST: &str = "expected a checklist with `- [ ]` or `- [x]` items";
+const CRITERIA: &str = "### Acceptance Criteria";
+const TODOS: &str = "### Todolist";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -39,6 +43,26 @@ pub(in crate::core) struct Violation {
     offset: usize,
 }
 
+pub struct Diagnostic {
+    pub code: &'static str,
+    pub line: usize,
+    pub message: String,
+}
+
+#[derive(Clone, Copy)]
+enum Expected {
+    Criteria,
+    CriteriaItems,
+    Phase,
+    TodoItems,
+    Todolist,
+}
+
+struct Finding {
+    code: &'static str,
+    violation: Violation,
+}
+
 pub(in crate::core) struct Sections<'blocks, 'source> {
     pub end: usize,
     pub remaining: &'blocks [markdown::Block<'source>],
@@ -64,6 +88,223 @@ pub(in crate::core) enum Status {
 pub fn check(source: &str) -> Result<(), Error> {
     parse(source)?;
     Ok(())
+}
+
+pub fn diagnostics(source: &str) -> Result<Vec<Diagnostic>, Error> {
+    let blocks = markdown::blocks(source, 0)?;
+    let end = source.len();
+    let mut sections = Sections {
+        remaining: &blocks,
+        end,
+    };
+    let Err(first) = validate(&mut sections) else {
+        let findings = Vec::new();
+        return Ok(findings);
+    };
+    let mut findings = recover(&blocks, end);
+    if findings.is_empty() {
+        findings.push(Finding {
+            code: "invalid_structure",
+            violation: first,
+        });
+    }
+    let mut newlines = source
+        .bytes()
+        .enumerate()
+        .filter_map(|(offset, byte)| (byte == b'\n').then_some(offset))
+        .peekable();
+    let mut line = 1;
+    let diagnostics = findings
+        .into_iter()
+        .map(|Finding { code, violation }| {
+            while newlines
+                .next_if(|offset| *offset < violation.offset)
+                .is_some()
+            {
+                line += 1;
+            }
+            Diagnostic {
+                code,
+                line,
+                message: violation.message,
+            }
+        })
+        .collect();
+    Ok(diagnostics)
+}
+
+fn recover(blocks: &[markdown::Block<'_>], end: usize) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    let body = match blocks.split_first() {
+        Some((block, rest)) if heading(block, HeadingLevel::H1, "# PLAN") => rest,
+        Some((block, rest)) if matches!(block.kind, markdown::Kind::Heading(HeadingLevel::H1)) => {
+            finding(
+                &mut findings,
+                block.offset,
+                "invalid_plan_heading",
+                "expected `# PLAN`",
+            );
+            rest
+        }
+        first => {
+            let offset = match first {
+                Some((block, _)) => block.offset,
+                None => end,
+            };
+            finding(
+                &mut findings,
+                offset,
+                "invalid_plan_heading",
+                "expected `# PLAN`",
+            );
+            blocks
+        }
+    };
+    let mut ordinal = 0;
+    let mut expected = Expected::Phase;
+    let mut remaining = body.iter();
+    while let Some(block) = remaining.next() {
+        if heading(block, HeadingLevel::H2, "## Blocker") {
+            finish_phase(expected, block.offset, &mut findings);
+            for extra in remaining.filter(|extra| top_level_heading(extra)) {
+                finding(
+                    &mut findings,
+                    extra.offset,
+                    "section_after_blocker",
+                    BLOCKER_LAST,
+                );
+            }
+            return findings;
+        }
+        if matches!(block.kind, markdown::Kind::Heading(HeadingLevel::H2))
+            && (block.text.starts_with(PHASE_PREFIX)
+                || heading(block, HeadingLevel::H2, "## Phase"))
+        {
+            finish_phase(expected, block.offset, &mut findings);
+            ordinal += 1;
+            if !phase_heading(block, ordinal) {
+                let message = expected_phase(ordinal);
+                finding(
+                    &mut findings,
+                    block.offset,
+                    "invalid_phase_heading",
+                    &message,
+                );
+            }
+            expected = Expected::Todolist;
+            continue;
+        }
+        expected = recover_block(expected, ordinal, block, &mut findings);
+    }
+    finish_phase(expected, end, &mut findings);
+    finding(
+        &mut findings,
+        end,
+        "missing_blocker",
+        "expected `## Blocker`",
+    );
+    findings
+}
+
+fn top_level_heading(block: &markdown::Block<'_>) -> bool {
+    matches!(
+        block.kind,
+        markdown::Kind::Heading(HeadingLevel::H1 | HeadingLevel::H2)
+    )
+}
+
+fn recover_block(
+    expected: Expected,
+    ordinal: usize,
+    block: &markdown::Block<'_>,
+    findings: &mut Vec<Finding>,
+) -> Expected {
+    let offset = block.offset;
+    match expected {
+        Expected::Todolist if heading(block, HeadingLevel::H3, TODOS) => Expected::TodoItems,
+        Expected::Todolist | Expected::TodoItems | Expected::Criteria
+            if heading(block, HeadingLevel::H3, CRITERIA) =>
+        {
+            missing_todos(expected, offset, findings);
+            Expected::CriteriaItems
+        }
+        Expected::TodoItems | Expected::CriteriaItems => {
+            if let markdown::Kind::List(items) = &block.kind {
+                if items.is_empty() {
+                    finding(findings, offset, "invalid_checklist", CHECKLIST);
+                }
+                for item in items.iter().filter(|item| !valid_item(item)) {
+                    finding(findings, item.offset, "invalid_checklist_item", CHECKLIST);
+                }
+                return match expected {
+                    Expected::TodoItems => Expected::Criteria,
+                    Expected::CriteriaItems => Expected::Phase,
+                    Expected::Phase | Expected::Todolist | Expected::Criteria => expected,
+                };
+            }
+            unexpected(expected, ordinal, offset, findings)
+        }
+        Expected::Phase | Expected::Todolist | Expected::Criteria => {
+            unexpected(expected, ordinal, offset, findings)
+        }
+    }
+}
+
+fn unexpected(
+    expected: Expected,
+    ordinal: usize,
+    offset: usize,
+    findings: &mut Vec<Finding>,
+) -> Expected {
+    let message = match expected {
+        Expected::Phase => expected_phase(ordinal + 1),
+        Expected::Todolist => format!("expected `{TODOS}`"),
+        Expected::Criteria => format!("expected `{CRITERIA}`"),
+        Expected::TodoItems | Expected::CriteriaItems => CHECKLIST.to_string(),
+    };
+    finding(findings, offset, "unexpected_block", &message);
+    expected
+}
+
+fn missing_todos(expected: Expected, offset: usize, findings: &mut Vec<Finding>) {
+    match expected {
+        Expected::Todolist => finding(
+            findings,
+            offset,
+            "missing_todolist",
+            "expected `### Todolist`",
+        ),
+        Expected::TodoItems => finding(findings, offset, "missing_checklist", CHECKLIST),
+        Expected::Phase | Expected::Criteria | Expected::CriteriaItems => (),
+    }
+}
+
+fn finish_phase(expected: Expected, offset: usize, findings: &mut Vec<Finding>) {
+    missing_todos(expected, offset, findings);
+    match expected {
+        Expected::Todolist | Expected::TodoItems | Expected::Criteria => {
+            finding(
+                findings,
+                offset,
+                "missing_acceptance_criteria",
+                "expected `### Acceptance Criteria`",
+            );
+        }
+        Expected::CriteriaItems => finding(findings, offset, "missing_checklist", CHECKLIST),
+        Expected::Phase => (),
+    }
+}
+
+fn finding(findings: &mut Vec<Finding>, offset: usize, code: &'static str, message: &str) {
+    let violation = Violation {
+        offset,
+        message: message.to_string(),
+    };
+    findings.push(Finding { code, violation });
+}
+
+fn expected_phase(number: usize) -> String {
+    format!("expected `{PHASE_PREFIX}{number}: <title>` or `## Blocker`")
 }
 
 pub fn move_phase(
@@ -265,9 +506,21 @@ fn section(
     Ok(())
 }
 
+fn valid_item(item: &markdown::Item<'_>) -> bool {
+    let prefix = match item.checked {
+        Some(true) => "- [x] ",
+        Some(false) => "- [ ] ",
+        None => return false,
+    };
+    item.text
+        .trim_end()
+        .strip_prefix(prefix)
+        .is_some_and(|text| !text.trim().is_empty() && !text.contains('\n'))
+}
+
 fn checklist(sections: &mut Sections<'_, '_>, name: &str) -> Result<Status, Violation> {
     section(sections, HeadingLevel::H3, name)?;
-    let message = "expected a checklist with `- [ ]` or `- [x]` items";
+    let message = CHECKLIST;
     let block = take(sections, message, |block| {
         matches!(block.kind, markdown::Kind::List(_))
     })?;
@@ -279,21 +532,11 @@ fn checklist(sections: &mut Sections<'_, '_>, name: &str) -> Result<Status, Viol
         return invalid(block.offset, message);
     }
     for item in items {
-        let prefix = match item.checked {
-            Some(true) => "- [x] ",
-            Some(false) => {
-                status = Status::Open;
-                "- [ ] "
-            }
-            None => return invalid(item.offset, message),
-        };
-        if item
-            .text
-            .trim_end()
-            .strip_prefix(prefix)
-            .is_none_or(|text| text.trim().is_empty() || text.contains('\n'))
-        {
+        if !valid_item(item) {
             return invalid(item.offset, message);
+        }
+        if item.checked == Some(false) {
+            status = Status::Open;
         }
     }
     Ok(status)
@@ -301,8 +544,7 @@ fn checklist(sections: &mut Sections<'_, '_>, name: &str) -> Result<Status, Viol
 
 fn validate(sections: &mut Sections<'_, '_>) -> Result<Plan, Violation> {
     take(sections, "expected `# PLAN`", |block| {
-        matches!(block.kind, markdown::Kind::Heading(HeadingLevel::H1))
-            && block.text.trim_end_matches(['\r', '\n']) == "# PLAN"
+        heading(block, HeadingLevel::H1, "# PLAN")
     })?;
 
     let mut phases = Vec::new();
@@ -317,16 +559,12 @@ fn validate(sections: &mut Sections<'_, '_>) -> Result<Plan, Violation> {
     let blocker = take(sections, "expected `## Blocker`", |block| {
         heading(block, HeadingLevel::H2, "## Blocker")
     })?;
-    if let Some(block) = sections.remaining.iter().find(|block| {
-        matches!(
-            block.kind,
-            markdown::Kind::Heading(HeadingLevel::H1 | HeadingLevel::H2)
-        )
-    }) {
-        return invalid(
-            block.offset,
-            "`## Blocker` must be the last top-level section",
-        );
+    if let Some(block) = sections
+        .remaining
+        .iter()
+        .find(|block| top_level_heading(block))
+    {
+        return invalid(block.offset, BLOCKER_LAST);
     }
     Ok(Plan {
         blocker: blocker.offset,
@@ -334,24 +572,25 @@ fn validate(sections: &mut Sections<'_, '_>) -> Result<Plan, Violation> {
     })
 }
 
+fn phase_heading(block: &markdown::Block<'_>, number: usize) -> bool {
+    let prefix = format!("{PHASE_PREFIX}{number}: ");
+    matches!(block.kind, markdown::Kind::Heading(HeadingLevel::H2))
+        && block
+            .text
+            .trim_end_matches(['\r', '\n'])
+            .strip_prefix(&prefix)
+            .is_some_and(|title| !title.trim().is_empty())
+}
+
 pub(in crate::core) fn phase(
     sections: &mut Sections<'_, '_>,
     number: usize,
 ) -> Result<Phase, Violation> {
     let digits = number.to_string();
-    let prefix = format!("{PHASE_PREFIX}{digits}: ");
-    let message = format!("expected `{PHASE_PREFIX}{digits}: <title>` or `## Blocker`");
-    let prefix = prefix.as_str();
-    let heading = take(sections, &message, |block| {
-        matches!(block.kind, markdown::Kind::Heading(HeadingLevel::H2))
-            && block
-                .text
-                .trim_end_matches(['\r', '\n'])
-                .strip_prefix(prefix)
-                .is_some_and(|title| !title.trim().is_empty())
-    })?;
-    let todos = checklist(sections, "### Todolist")?;
-    let criteria = checklist(sections, "### Acceptance Criteria")?;
+    let message = expected_phase(number);
+    let heading = take(sections, &message, |block| phase_heading(block, number))?;
+    let todos = checklist(sections, TODOS)?;
+    let criteria = checklist(sections, CRITERIA)?;
     let status = match (todos, criteria) {
         (Status::Complete, Status::Complete) => Status::Complete,
         (Status::Open, _) | (_, Status::Open) => Status::Open,

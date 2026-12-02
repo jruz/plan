@@ -59,5 +59,7 @@ Keep `PLAN.md` at the workspace root and out of version control.
 ## CLI
 
 - Run `plan <command> --help` for command options.
+- Run `plan check --json` for a machine-readable validation report.
+- Run `plan check --json-schema` for its JSON Schema.
 - Preview destructive commands with `--dry-run`.
 - Restore the printed snapshot to undo an applied edit.

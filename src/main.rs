@@ -20,7 +20,12 @@ struct Arguments {
 #[derive(Debug, clap::Subcommand)]
 enum Command {
     #[command(about = "Validate PLAN.md without changing it")]
-    Check,
+    Check {
+        #[arg(long, conflicts_with = "json_schema")]
+        json: bool,
+        #[arg(long)]
+        json_schema: bool,
+    },
     #[command(about = "Insert a phase and renumber later phases", group(clap::ArgGroup::new("phase-input").required(true).args(["title", "from"])))]
     Insert {
         position: num::NonZeroUsize,
@@ -63,12 +68,37 @@ enum Command {
 async fn main() -> ExitCode {
     let file = path::Path::new(PLAN_FILE);
     let result = match Arguments::parse().command {
-        Some(Command::Check) => {
-            return match check::run(file).await {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(error) => {
-                    eprintln!("{PLAN_FILE}:{error}");
+        Some(Command::Check { json, json_schema }) => {
+            if json_schema {
+                println!("{}", check::SCHEMA);
+                return ExitCode::SUCCESS;
+            }
+            let result = check::run(file).await;
+            if json {
+                let report = check::report(&result);
+                match serde_json::to_string(&report) {
+                    Ok(output) => println!("{output}"),
+                    Err(error) => {
+                        eprintln!("{error}");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
+            return match result {
+                Ok(issues) if issues.is_empty() => ExitCode::SUCCESS,
+                Ok(issues) => {
+                    if !json {
+                        for issue in issues {
+                            eprintln!("{PLAN_FILE}:{}: {}", issue.line, issue.message);
+                        }
+                    }
                     ExitCode::FAILURE
+                }
+                Err(error) => {
+                    if !json {
+                        eprintln!("{PLAN_FILE}:{error}");
+                    }
+                    ExitCode::from(2)
                 }
             };
         }
