@@ -1,4 +1,4 @@
-use std::{env, fs, process};
+use std::{env, fmt::Write as _, fs, process};
 
 use crate::utils::binary::{stderr, stdout};
 
@@ -40,6 +40,28 @@ fn json_report_and_schema_work_without_a_plan() {
     let schema_json: serde_json::Value =
         serde_json::from_slice(&schema.stdout).expect("parse schema");
     assert_eq!(schema_json.get("type"), Some(&serde_json::json!("object")));
+    let version: u8 = 2;
+    assert_eq!(
+        schema_json.pointer("/properties/schema_version/const"),
+        Some(&serde_json::json!(version))
+    );
+    assert_eq!(
+        schema_json.pointer("/$defs/generic/properties/code/not/const"),
+        Some(&serde_json::json!("missing_required_criteria"))
+    );
+    assert_eq!(
+        schema_json.pointer("/$defs/missing/additionalProperties"),
+        Some(&serde_json::json!(false))
+    );
+    assert_eq!(
+        schema_json.pointer("/$defs/missing/required"),
+        Some(&serde_json::json!(["code", "missing", "locations"]))
+    );
+    let min_length: u8 = 1;
+    assert_eq!(
+        schema_json.pointer("/$defs/missing/properties/missing/items"),
+        Some(&serde_json::json!({"type": "string", "minLength": min_length}))
+    );
     let missing = run("--json");
     let failure: i32 = 2;
     assert_eq!(missing.status.code(), Some(failure));
@@ -90,14 +112,11 @@ fn requires_exact_criteria_in_each_phase_and_rejects_edits() {
     let diagnostic = diagnostics.first().expect("diagnostic");
     assert_eq!(
         diagnostic.get("code"),
-        Some(&serde_json::json!("missing_required_criterion"))
+        Some(&serde_json::json!("missing_required_criteria"))
     );
-    assert!(
-        diagnostic
-            .get("message")
-            .and_then(serde_json::Value::as_str)
-            .expect("message")
-            .contains("Stage the phase changes for review.")
+    assert_eq!(
+        diagnostic.get("missing"),
+        Some(&serde_json::json!(["Stage the phase changes for review."]))
     );
     let edit = process::Command::new(env!("CARGO_BIN_EXE_plan"))
         .current_dir(root)
@@ -106,6 +125,71 @@ fn requires_exact_criteria_in_each_phase_and_rejects_edits() {
         .expect("run insert");
     assert!(!edit.status.success());
     assert_eq!(fs::read_to_string(file).expect("read plan"), source);
+}
+
+#[test]
+fn groups_exact_missing_sets_at_acceptance_headings() {
+    let directory = tempfile::tempdir().expect("directory");
+    let mut source = String::from("# PLAN\n\n");
+    let fixtures: [(usize, &str); 4] = [
+        (1, ""),
+        (2, "- [ ] Commit the changes after review approval.\n"),
+        (3, ""),
+        (4, "- [ ] Stage the phase changes for review.\n"),
+    ];
+    for (number, extra) in fixtures {
+        write!(source, "## Phase {number}: Work\n\n### Todolist\n\n- [ ] Work.\n\n### Acceptance Criteria\n\n- [ ] Verify.\n{extra}\n").expect("write source");
+    }
+    source.push_str("## Blocker\n");
+    let path = directory.path();
+    let file = path.join("PLAN.md");
+    fs::write(file, &source).expect("write plan");
+    let binary = env!("CARGO_BIN_EXE_plan");
+    let output = process::Command::new(binary)
+        .current_dir(path)
+        .args(["check", "--json"])
+        .output()
+        .expect("check");
+    let failure: i32 = 1;
+    let version: u8 = 2;
+    assert_eq!(output.status.code(), Some(failure));
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("report");
+    assert_eq!(
+        report.get("schema_version"),
+        Some(&serde_json::json!(version))
+    );
+    let headings: Vec<_> = source
+        .lines()
+        .enumerate()
+        .filter_map(|(index, line)| (line == "### Acceptance Criteria").then_some(index + 1))
+        .collect();
+    let first = headings.first().expect("first heading");
+    let second = headings.get(1).expect("second heading");
+    let third = headings.get(2).expect("third heading");
+    let fourth = headings.get(3).expect("fourth heading");
+    let [phase1, phase2, phase3, phase4]: [usize; 4] = [1, 2, 3, 4];
+    let expected = serde_json::json!([
+        {"code":"missing_required_criteria", "missing":["Stage the phase changes for review.", "Commit the changes after review approval."], "locations":[{"phase":phase1,"line":first}, {"phase":phase3,"line":third}]},
+        {"code":"missing_required_criteria", "missing":["Stage the phase changes for review."], "locations":[{"phase":phase2,"line":second}]},
+        {"code":"missing_required_criteria", "missing":["Commit the changes after review approval."], "locations":[{"phase":phase4,"line":fourth}]}
+    ]);
+    assert_eq!(report.get("diagnostics"), Some(&expected));
+    let text = check(path);
+    assert_eq!(text.status.code(), Some(failure));
+    let text = stderr(&text);
+    assert!(text.contains("Phases 1, 3"));
+    assert!(text.contains("Phase 2"));
+    assert!(text.contains("Phase 4"));
+    assert_eq!(
+        text.matches("- [ ] Stage the phase changes for review.")
+            .count(),
+        2
+    );
+    assert_eq!(
+        text.matches("- [ ] Commit the changes after review approval.")
+            .count(),
+        2
+    );
 }
 
 #[test]
@@ -130,9 +214,13 @@ fn review_criteria_are_required_for_all_phases() {
             .get("diagnostics")
             .and_then(serde_json::Value::as_array)
             .expect("diagnostics");
-        assert_eq!(diagnostics.len(), 2);
-        assert!(diagnostics.iter().all(|diagnostic| diagnostic.get("code")
-            == Some(&serde_json::json!("missing_required_criterion"))));
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(
+            diagnostics
+                .first()
+                .and_then(|diagnostic| diagnostic.get("code")),
+            Some(&serde_json::json!("missing_required_criteria"))
+        );
     }
 }
 
@@ -155,11 +243,22 @@ fn reports_independent_errors_across_phases() {
         .get("diagnostics")
         .and_then(serde_json::Value::as_array)
         .expect("diagnostics");
-    let actual: Vec<_> = lines
+    let actual: Vec<_> = lines.iter().filter_map(|item| item.get("line")).collect();
+    let group = lines
         .iter()
-        .map(|item| item.get("line").expect("line"))
-        .collect();
-    let expected_lines: [u64; 9] = [3, 7, 8, 12, 14, 14, 18, 24, 24];
+        .find(|item| item.get("code") == Some(&serde_json::json!("missing_required_criteria")))
+        .expect("group");
+    let first_phase: u64 = 9;
+    let second_phase: u64 = 2;
+    let first_line: u64 = 10;
+    let second_line: u64 = 20;
+    assert_eq!(
+        group.get("locations"),
+        Some(
+            &serde_json::json!([{"phase": first_phase, "line": first_line}, {"phase": second_phase, "line": second_line}])
+        )
+    );
+    let expected_lines: [u64; 5] = [3, 7, 8, 12, 18];
     let expected = serde_json::json!(expected_lines);
     let expected = expected.as_array().expect("expected lines");
     let expected: Vec<_> = expected.iter().collect();
@@ -189,6 +288,7 @@ fn reports_invalid_items_under_bare_phase_heading() {
         .expect("diagnostics");
     let actual: Vec<_> = diagnostics
         .iter()
+        .filter(|item| item.get("line").is_some())
         .map(|item| {
             let line = item
                 .get("line")
@@ -211,8 +311,6 @@ fn reports_invalid_items_under_bare_phase_heading() {
             (14, "missing_required_criterion"),
             (14, "missing_required_criterion"),
             (18, "invalid_checklist_item"),
-            (24, "missing_required_criterion"),
-            (24, "missing_required_criterion"),
         ]
     );
 }
@@ -241,6 +339,7 @@ fn reports_missing_sections_and_headings_after_blocker() {
         .expect("diagnostics");
     let actual: Vec<_> = diagnostics
         .iter()
+        .filter(|item| item.get("line").is_some())
         .map(|item| {
             let line = item
                 .get("line")
@@ -260,8 +359,6 @@ fn reports_missing_sections_and_headings_after_blocker() {
             (3, "invalid_phase_heading"),
             (7, "invalid_checklist_item"),
             (9, "missing_acceptance_criteria"),
-            (19, "missing_required_criterion"),
-            (19, "missing_required_criterion"),
             (21, "section_after_blocker"),
             (23, "section_after_blocker"),
         ]

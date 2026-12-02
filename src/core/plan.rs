@@ -51,10 +51,22 @@ pub(in crate::core) struct Violation {
     offset: usize,
 }
 
-pub struct Diagnostic {
-    pub code: &'static str,
+pub enum Diagnostic {
+    Generic {
+        code: &'static str,
+        line: usize,
+        message: String,
+    },
+    Missing {
+        missing: Vec<&'static str>,
+        locations: Vec<Location>,
+    },
+}
+
+#[derive(serde::Serialize)]
+pub struct Location {
     pub line: usize,
-    pub message: String,
+    pub phase: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -66,9 +78,16 @@ enum Expected {
     Todolist,
 }
 
-struct Finding {
-    code: &'static str,
-    violation: Violation,
+enum Finding {
+    Generic {
+        code: &'static str,
+        violation: Violation,
+    },
+    Missing {
+        missing: Vec<&'static str>,
+        phase: usize,
+        offset: usize,
+    },
 }
 
 pub(in crate::core) struct Sections<'blocks, 'source> {
@@ -189,33 +208,46 @@ pub fn diagnostics(source: &str) -> Result<Vec<Diagnostic>, Error> {
     };
     let mut findings = recover(&blocks, end);
     if findings.is_empty() {
-        findings.push(Finding {
+        findings.push(Finding::Generic {
             code: "invalid_structure",
             violation: first,
         });
     }
-    let mut newlines = source
+    let newlines: Vec<_> = source
         .bytes()
         .enumerate()
         .filter_map(|(offset, byte)| (byte == b'\n').then_some(offset))
-        .peekable();
-    let mut line = 1;
-    let diagnostics = findings
-        .into_iter()
-        .map(|Finding { code, violation }| {
-            while newlines
-                .next_if(|offset| *offset < violation.offset)
-                .is_some()
-            {
-                line += 1;
-            }
-            Diagnostic {
-                code,
-                line,
-                message: violation.message,
-            }
-        })
         .collect();
+    let mut diagnostics = Vec::new();
+    for finding in findings {
+        match finding {
+            Finding::Generic { code, violation } => {
+                let line = newlines.partition_point(|offset| *offset < violation.offset) + 1;
+                diagnostics.push(Diagnostic::Generic {
+                    code,
+                    line,
+                    message: violation.message,
+                });
+            }
+            Finding::Missing {
+                missing,
+                phase,
+                offset,
+            } => {
+                let line = newlines.partition_point(|newline| *newline < offset) + 1;
+                let location = Location { line, phase };
+                let group = diagnostics.iter_mut().find(|diagnostic| matches!(diagnostic, Diagnostic::Missing { missing: existing, .. } if *existing == missing));
+                if let Some(Diagnostic::Missing { locations, .. }) = group {
+                    locations.push(location);
+                } else {
+                    diagnostics.push(Diagnostic::Missing {
+                        missing,
+                        locations: vec![location],
+                    });
+                }
+            }
+        }
+    }
     Ok(diagnostics)
 }
 
@@ -247,6 +279,8 @@ fn recover(blocks: &[markdown::Block<'_>], end: usize) -> Vec<Finding> {
         }
     };
     let mut ordinal = 0;
+    let mut phase_number = None;
+    let mut criteria_offset = 0;
     let mut expected = Expected::Phase;
     let mut remaining = body.iter();
     while let Some(block) = remaining.next() {
@@ -269,6 +303,17 @@ fn recover(blocks: &[markdown::Block<'_>], end: usize) -> Vec<Finding> {
         {
             finish_phase(expected, block.offset, &mut findings);
             ordinal += 1;
+            phase_number = None;
+            if let Some((number, _)) = block
+                .text
+                .strip_prefix(PHASE_PREFIX)
+                .and_then(|text| text.split_once(':'))
+                && !number.is_empty()
+                && number.bytes().all(|byte| byte.is_ascii_digit())
+                && let Ok(number) = number.parse::<usize>()
+            {
+                phase_number = Some(number);
+            }
             if !phase_heading(block, ordinal) {
                 let message = expected_phase(ordinal);
                 finding(
@@ -281,7 +326,17 @@ fn recover(blocks: &[markdown::Block<'_>], end: usize) -> Vec<Finding> {
             expected = Expected::Todolist;
             continue;
         }
-        expected = recover_block(expected, ordinal, block, &mut findings);
+        if heading(block, HeadingLevel::H3, CRITERIA) {
+            criteria_offset = block.offset;
+        }
+        expected = recover_block(
+            expected,
+            ordinal,
+            phase_number,
+            criteria_offset,
+            block,
+            &mut findings,
+        );
     }
     finish_phase(expected, end, &mut findings);
     finding(
@@ -303,6 +358,8 @@ fn top_level_heading(block: &markdown::Block<'_>) -> bool {
 fn recover_block(
     expected: Expected,
     ordinal: usize,
+    phase_number: Option<usize>,
+    criteria_offset: usize,
     block: &markdown::Block<'_>,
     findings: &mut Vec<Finding>,
 ) -> Expected {
@@ -324,15 +381,26 @@ fn recover_block(
                     finding(findings, item.offset, "invalid_checklist_item", CHECKLIST);
                 }
                 if matches!(expected, Expected::CriteriaItems) {
-                    for criterion in missing_criteria(items) {
-                        let message =
-                            format!("missing required acceptance criterion `{criterion}`");
-                        finding(
-                            findings,
-                            block.offset + block.text.len(),
-                            "missing_required_criterion",
-                            &message,
-                        );
+                    let missing: Vec<_> = missing_criteria(items).collect();
+                    if !missing.is_empty() {
+                        if let Some(phase) = phase_number {
+                            findings.push(Finding::Missing {
+                                missing,
+                                phase,
+                                offset: criteria_offset,
+                            });
+                        } else {
+                            for criterion in missing {
+                                let message =
+                                    format!("missing required acceptance criterion `{criterion}`");
+                                finding(
+                                    findings,
+                                    block.offset + block.text.len(),
+                                    "missing_required_criterion",
+                                    &message,
+                                );
+                            }
+                        }
                     }
                 }
                 return match expected {
@@ -399,7 +467,7 @@ fn finding(findings: &mut Vec<Finding>, offset: usize, code: &'static str, messa
         offset,
         message: message.to_string(),
     };
-    findings.push(Finding { code, violation });
+    findings.push(Finding::Generic { code, violation });
 }
 
 fn expected_phase(number: usize) -> String {

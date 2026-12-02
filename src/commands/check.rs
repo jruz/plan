@@ -9,17 +9,33 @@ pub const SCHEMA: &str = r##"{
   "additionalProperties": false,
   "required": ["schema_version", "file", "diagnostics"],
   "properties": {
-    "schema_version": {"const": 1},
+    "schema_version": {"const": 2},
     "file": {"const": "PLAN.md"},
     "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}}
   },
   "$defs": {
     "diagnostic": {
+      "oneOf": [
+        {"$ref": "#/$defs/generic"},
+        {"$ref": "#/$defs/missing"}
+      ]
+    },
+    "missing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "missing", "locations"],
+      "properties": {
+        "code": {"const": "missing_required_criteria"},
+        "missing": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "locations": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["phase", "line"], "properties": {"phase": {"type": "integer", "minimum": 0}, "line": {"type": "integer", "minimum": 1}}}}
+      }
+    },
+    "generic": {
       "type": "object",
       "additionalProperties": false,
       "required": ["code", "severity", "message", "line"],
       "properties": {
-        "code": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+        "code": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "not": {"const": "missing_required_criteria"}},
         "severity": {"const": "error"},
         "message": {"type": "string"},
         "line": {"anyOf": [{"type": "integer", "minimum": 1}, {"type": "null"}]}
@@ -40,29 +56,48 @@ pub enum Error {
 }
 
 #[derive(serde::Serialize)]
-pub struct Diagnostic {
-    pub code: &'static str,
-    pub line: Option<usize>,
-    pub message: String,
-    pub severity: &'static str,
+#[serde(untagged)]
+pub enum Diagnostic<'report> {
+    Generic {
+        code: &'static str,
+        line: Option<usize>,
+        message: String,
+        severity: &'static str,
+    },
+    Missing {
+        code: &'static str,
+        missing: &'report [&'static str],
+        locations: &'report [plan::Location],
+    },
 }
 
 #[derive(serde::Serialize)]
-pub struct Report {
-    pub diagnostics: Vec<Diagnostic>,
+pub struct Report<'report> {
+    pub diagnostics: Vec<Diagnostic<'report>>,
     pub file: &'static str,
     pub schema_version: u8,
 }
 
-pub fn report(result: &Result<Vec<plan::Diagnostic>, Error>) -> Report {
+pub fn report(result: &Result<Vec<plan::Diagnostic>, Error>) -> Report<'_> {
     let diagnostics = match result {
         Ok(issues) => issues
             .iter()
-            .map(|issue| Diagnostic {
-                code: issue.code,
-                line: Some(issue.line),
-                message: issue.message.clone(),
-                severity: "error",
+            .map(|issue| match issue {
+                plan::Diagnostic::Generic {
+                    code,
+                    line,
+                    message,
+                } => Diagnostic::Generic {
+                    code,
+                    line: Some(*line),
+                    message: message.clone(),
+                    severity: "error",
+                },
+                plan::Diagnostic::Missing { missing, locations } => Diagnostic::Missing {
+                    code: "missing_required_criteria",
+                    missing,
+                    locations,
+                },
             })
             .collect(),
         Err(error) => {
@@ -70,7 +105,7 @@ pub fn report(result: &Result<Vec<plan::Diagnostic>, Error>) -> Report {
                 Error::Read { .. } => "read_error",
                 Error::Validation(_) => "internal_error",
             };
-            vec![Diagnostic {
+            vec![Diagnostic::Generic {
                 code,
                 severity: "error",
                 message: error.to_string().trim_start().to_string(),
@@ -79,10 +114,54 @@ pub fn report(result: &Result<Vec<plan::Diagnostic>, Error>) -> Report {
         }
     };
     Report {
-        schema_version: 1,
+        schema_version: 2,
         file: "PLAN.md",
         diagnostics,
     }
+}
+
+pub fn diagnostic_text(issue: plan::Diagnostic) -> String {
+    match issue {
+        plan::Diagnostic::Generic { line, message, .. } => format!("PLAN.md:{line}: {message}"),
+        plan::Diagnostic::Missing { missing, locations } => {
+            let phases = phase_ranges(&locations);
+            let label = if locations.len() == 1 {
+                "Phase"
+            } else {
+                "Phases"
+            };
+            let additions = missing
+                .iter()
+                .map(|criterion| format!("- [ ] {criterion}"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            format!("PLAN.md: {label} {phases}: add under ### Acceptance Criteria:\n{additions}")
+        }
+    }
+}
+
+fn phase_ranges(locations: &[plan::Location]) -> String {
+    let mut ranges = Vec::new();
+    let mut phases = locations.iter().map(|location| location.phase).peekable();
+    while let Some(start) = phases.next() {
+        let mut end = start;
+        while phases
+            .peek()
+            .is_some_and(|next| end.checked_add(1) == Some(*next))
+        {
+            if let Some(next) = phases.next() {
+                end = next;
+            }
+        }
+        if start == end {
+            let range = start.to_string();
+            ranges.push(range);
+        } else {
+            let range = format!("{start}–{end}");
+            ranges.push(range);
+        }
+    }
+    ranges.join(", ")
 }
 
 #[tracing::instrument(skip(file))]

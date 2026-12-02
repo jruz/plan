@@ -106,7 +106,8 @@ async fn main() -> ExitCode {
                 Ok(issues) => {
                     if !json {
                         for issue in issues {
-                            eprintln!("{PLAN_FILE}:{}: {}", issue.line, issue.message);
+                            let text = check::diagnostic_text(issue);
+                            eprintln!("{text}");
                         }
                     }
                     ExitCode::FAILURE
