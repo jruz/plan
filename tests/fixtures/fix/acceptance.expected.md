@@ -10,5 +10,7 @@
 ### Acceptance Criteria
 
 - [ ] The experiment runs.
+- [ ] Stage the phase changes for review.
+- [ ] Commit the changes after review approval.
 
 ## Blocker

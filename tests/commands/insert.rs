@@ -3,7 +3,7 @@ use std::{fs, path, process};
 use crate::utils::binary::{stderr, stdout};
 
 const REFERENCE: &str = include_str!("../../PLAN.example.md");
-const FRAGMENT: &str = "## Phase 42: Import me\n\n### Todolist\n\n- [x] Draft the change.\n\n### Acceptance Criteria\n\n- [ ] Test the change.";
+const FRAGMENT: &str = "## Phase 42: Import me\n\n### Todolist\n\n- [x] Draft the change.\n\n### Acceptance Criteria\n\n- [ ] Test the change.\n- [ ] Stage the phase changes for review.\n- [ ] Commit the changes after review approval.";
 
 fn run(root: &path::Path, arguments: &[&str]) -> process::Output {
     process::Command::new(env!("CARGO_BIN_EXE_plan"))
@@ -56,6 +56,8 @@ fn inserts_before_between_and_after_existing_phases() {
         let diagnostic = stderr(&preview);
         assert!(preview.status.success(), "{diagnostic}");
         let proposed = stdout(&preview);
+        assert!(proposed.contains("- [ ] Stage the phase changes for review."));
+        assert!(proposed.contains("- [ ] Commit the changes after review approval."));
         let actual = headings(&proposed);
         assert_eq!(actual, expected);
         let unchanged = fs::read_to_string(&file).expect("read unchanged plan");
@@ -98,6 +100,25 @@ fn imports_a_phase_and_keeps_the_original_backup() {
     let checked = run(root, &["check"]);
     let check_diagnostic = stderr(&checked);
     assert!(checked.status.success(), "{check_diagnostic}");
+}
+
+#[test]
+fn rejects_import_without_required_criteria() {
+    let directory = tempfile::tempdir().expect("directory");
+    let root = directory.path();
+    let file = root.join("PLAN.md");
+    let fragment = root.join("phase.md");
+    fs::write(&file, REFERENCE).expect("write plan");
+    let invalid = FRAGMENT.replace(
+        "- [ ] Commit the changes after review approval.",
+        "- [ ] Commit later.",
+    );
+    fs::write(fragment, invalid).expect("write fragment");
+    let output = run(root, &["insert", "2", "--from", "phase.md"]);
+    assert!(!output.status.success());
+    assert!(stderr(&output).contains("Commit the changes after review approval."));
+    assert_eq!(fs::read_to_string(file).expect("read plan"), REFERENCE);
+    assert!(!root.join(".plan").exists());
 }
 
 #[test]

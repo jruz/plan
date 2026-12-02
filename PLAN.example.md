@@ -13,6 +13,8 @@
 - [x] `just check` passes.
 - [x] `just test` passes.
 - [x] `slop-detector` passes.
+- [x] Stage the phase changes for review.
+- [x] Commit the changes after review approval.
 
 ## Phase 2: Add troubleshooting guidance
 
@@ -28,5 +30,7 @@
 - [ ] `just check` passes.
 - [ ] `just test` passes.
 - [ ] `slop-detector` passes.
+- [ ] Stage the phase changes for review.
+- [ ] Commit the changes after review approval.
 
 ## Blocker

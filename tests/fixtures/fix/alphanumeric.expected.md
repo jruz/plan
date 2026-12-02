@@ -9,6 +9,8 @@
 ### Acceptance Criteria
 
 - [x] Service starts.
+- [ ] Stage the phase changes for review.
+- [ ] Commit the changes after review approval.
 
 ## Phase 2: Fix service
 
@@ -19,5 +21,7 @@
 ### Acceptance Criteria
 
 - [ ] Service works.
+- [ ] Stage the phase changes for review.
+- [ ] Commit the changes after review approval.
 
 ## Blocker

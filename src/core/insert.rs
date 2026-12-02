@@ -74,6 +74,8 @@ fn starter(title: &str, position: usize, newline: &str) -> Result<String, Error>
         "### Acceptance Criteria",
         "",
         "- [ ] Define how to verify the outcome.",
+        "- [ ] Stage the phase changes for review.",
+        "- [ ] Commit the changes after review approval.",
         "",
         "",
     ];

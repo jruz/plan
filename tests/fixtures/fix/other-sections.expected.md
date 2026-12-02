@@ -9,6 +9,8 @@
 ### Acceptance Criteria
 
 - [x] First criterion.
+- [ ] Stage the phase changes for review.
+- [ ] Commit the changes after review approval.
 
 ## Phase 2: Other
 
@@ -19,6 +21,8 @@
 ### Acceptance Criteria
 
 - [ ] Unrelated criterion.
+- [ ] Stage the phase changes for review.
+- [ ] Commit the changes after review approval.
 
 ## Phase 3: Second
 
@@ -29,6 +33,8 @@
 ### Acceptance Criteria
 
 - [ ] Second criterion.
+- [ ] Stage the phase changes for review.
+- [ ] Commit the changes after review approval.
 
 ## Blocker
 

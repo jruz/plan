@@ -12,6 +12,8 @@
 ### Acceptance Criteria
 
 - [x] Verified.
+- [ ] Stage the phase changes for review.
+- [ ] Commit the changes after review approval.
 
 ## Phase 2: Second
 
@@ -23,6 +25,8 @@
 ### Acceptance Criteria
 
 - [ ] Test.
+- [ ] Stage the phase changes for review.
+- [ ] Commit the changes after review approval.
 
 ## Blocker
 

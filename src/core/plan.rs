@@ -5,6 +5,10 @@ use pulldown_cmark::HeadingLevel;
 use super::markdown;
 
 pub(in crate::core) const PHASE_PREFIX: &str = "## Phase ";
+pub(in crate::core) const REQUIRED_CRITERIA: [&str; 2] = [
+    "Stage the phase changes for review.",
+    "Commit the changes after review approval.",
+];
 const BLOCKER_LAST: &str = "`## Blocker` must be the last top-level section";
 const CHECKLIST: &str = "expected a checklist with `- [ ]` or `- [x]` items";
 const CRITERIA: &str = "### Acceptance Criteria";
@@ -235,6 +239,18 @@ fn recover_block(
                 }
                 for item in items.iter().filter(|item| !valid_item(item)) {
                     finding(findings, item.offset, "invalid_checklist_item", CHECKLIST);
+                }
+                if matches!(expected, Expected::CriteriaItems) {
+                    for criterion in missing_criteria(items) {
+                        let message =
+                            format!("missing required acceptance criterion `{criterion}`");
+                        finding(
+                            findings,
+                            block.offset + block.text.len(),
+                            "missing_required_criterion",
+                            &message,
+                        );
+                    }
                 }
                 return match expected {
                     Expected::TodoItems => Expected::Criteria,
@@ -518,6 +534,17 @@ fn valid_item(item: &markdown::Item<'_>) -> bool {
         .is_some_and(|text| !text.trim().is_empty() && !text.contains('\n'))
 }
 
+fn missing_criteria<'items>(
+    items: &'items [markdown::Item<'_>],
+) -> impl Iterator<Item = &'static str> + 'items {
+    REQUIRED_CRITERIA.into_iter().filter(|criterion| {
+        !items.iter().any(|item| {
+            valid_item(item)
+                && item.text.trim_end_matches(['\r', '\n']).get(6..) == Some(*criterion)
+        })
+    })
+}
+
 fn checklist(sections: &mut Sections<'_, '_>, name: &str) -> Result<Status, Violation> {
     section(sections, HeadingLevel::H3, name)?;
     let message = CHECKLIST;
@@ -538,6 +565,12 @@ fn checklist(sections: &mut Sections<'_, '_>, name: &str) -> Result<Status, Viol
         if item.checked == Some(false) {
             status = Status::Open;
         }
+    }
+    if name == CRITERIA
+        && let Some(criterion) = missing_criteria(items).next()
+    {
+        let missing = format!("missing required acceptance criterion `{criterion}`");
+        return invalid(block.offset + block.text.len(), &missing);
     }
     Ok(status)
 }

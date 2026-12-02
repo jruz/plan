@@ -24,6 +24,8 @@ Keep `PLAN.md` at the workspace root and out of version control.
 - [ ] `just check` passes.
 - [ ] `just test` passes.
 - [ ] `slop-detector` passes.
+- [ ] Stage the phase changes for review.
+- [ ] Commit the changes after review approval.
 
 ## Blocker
 ```
@@ -45,9 +47,10 @@ Keep `PLAN.md` at the workspace root and out of version control.
 - Work on the first unchecked todo.
 - Mark each todo complete immediately.
 - Update the plan when requirements change.
-- Verify all acceptance criteria before completing a phase.
-- Stage the phase changes for review after the criteria pass.
+- Include the exact staging and commit criteria shown above in every phase.
+- Verify the other acceptance criteria before staging the phase changes for review.
 - Leave unrelated files and hunks unstaged.
+- Commit only after review approval.
 - Wait for review before starting the next phase.
 
 ## Blockers

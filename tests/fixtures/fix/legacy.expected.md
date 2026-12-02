@@ -10,6 +10,8 @@
 ### Acceptance Criteria
 
 - [ ] Checks pass.
+- [ ] Stage the phase changes for review.
+- [ ] Commit the changes after review approval.
 
 ## Blocker
 

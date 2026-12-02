@@ -179,6 +179,16 @@ fn render(phases: &[Phase], blocker: &str) -> Result<String, Error> {
         output.push_str("\n\n### Acceptance Criteria\n\n");
         let criteria = phase.criteria.join("\n");
         output.push_str(&criteria);
+        for required in plan::REQUIRED_CRITERIA {
+            let present = phase
+                .criteria
+                .iter()
+                .any(|criterion| criterion.get(6..) == Some(required));
+            if !present {
+                output.push_str("\n- [ ] ");
+                output.push_str(required);
+            }
+        }
         output.push_str("\n\n");
     }
     output.push_str("## Blocker\n");

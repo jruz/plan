@@ -14,5 +14,7 @@
 - [ ] Criterion two.
 - [ ] Criterion three.
 - [ ] Criterion four.
+- [ ] Stage the phase changes for review.
+- [ ] Commit the changes after review approval.
 
 ## Blocker

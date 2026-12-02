@@ -7,7 +7,9 @@ const PLAN: &str = "# PLAN\n\
 ### Todolist\n\n\
 - [ ] Compile.\n\n\
 ### Acceptance Criteria\n\n\
-- [x] Run the tests.\n\n\
+- [x] Run the tests.\n\
+- [ ] Stage the phase changes for review.\n\
+- [ ] Commit the changes after review approval.\n\n\
 ## Blocker\n\n\
 ```markdown\n\
 ## Phase 99: Example only\n\
@@ -65,6 +67,48 @@ fn json_report_and_schema_work_without_a_plan() {
 }
 
 #[test]
+fn requires_exact_criteria_in_each_phase_and_rejects_edits() {
+    let directory = tempfile::tempdir().expect("directory");
+    let root = directory.path();
+    let file = root.join("PLAN.md");
+    let source = PLAN.replace(
+        "- [ ] Stage the phase changes for review.",
+        "- [x] Stage the phase changes for review!",
+    );
+    fs::write(&file, &source).expect("write plan");
+    let output = process::Command::new(env!("CARGO_BIN_EXE_plan"))
+        .current_dir(root)
+        .args(["check", "--json"])
+        .output()
+        .expect("run check");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("report");
+    let diagnostics = report
+        .get("diagnostics")
+        .and_then(serde_json::Value::as_array)
+        .expect("diagnostics");
+    assert_eq!(diagnostics.len(), 1);
+    let diagnostic = diagnostics.first().expect("diagnostic");
+    assert_eq!(
+        diagnostic.get("code"),
+        Some(&serde_json::json!("missing_required_criterion"))
+    );
+    assert!(
+        diagnostic
+            .get("message")
+            .and_then(serde_json::Value::as_str)
+            .expect("message")
+            .contains("Stage the phase changes for review.")
+    );
+    let edit = process::Command::new(env!("CARGO_BIN_EXE_plan"))
+        .current_dir(root)
+        .args(["insert", "1", "New"])
+        .output()
+        .expect("run insert");
+    assert!(!edit.status.success());
+    assert_eq!(fs::read_to_string(file).expect("read plan"), source);
+}
+
+#[test]
 fn reports_independent_errors_across_phases() {
     let directory = env::temp_dir().join(format!("plan-recovery-{}", process::id()));
     fs::create_dir_all(&directory).expect("create fixture directory");
@@ -87,7 +131,7 @@ fn reports_independent_errors_across_phases() {
         .iter()
         .map(|item| item.get("line").expect("line"))
         .collect();
-    let expected_lines: [u64; 5] = [3, 7, 8, 12, 18];
+    let expected_lines: [u64; 9] = [3, 7, 8, 12, 14, 14, 18, 24, 24];
     let expected = serde_json::json!(expected_lines);
     let expected = expected.as_array().expect("expected lines");
     let expected: Vec<_> = expected.iter().collect();
@@ -136,7 +180,11 @@ fn reports_invalid_items_under_bare_phase_heading() {
             (7, "invalid_checklist_item"),
             (8, "invalid_checklist_item"),
             (12, "invalid_checklist_item"),
+            (14, "missing_required_criterion"),
+            (14, "missing_required_criterion"),
             (18, "invalid_checklist_item"),
+            (24, "missing_required_criterion"),
+            (24, "missing_required_criterion"),
         ]
     );
 }
@@ -184,6 +232,8 @@ fn reports_missing_sections_and_headings_after_blocker() {
             (3, "invalid_phase_heading"),
             (7, "invalid_checklist_item"),
             (9, "missing_acceptance_criteria"),
+            (19, "missing_required_criterion"),
+            (19, "missing_required_criterion"),
             (21, "section_after_blocker"),
             (23, "section_after_blocker"),
         ]
@@ -238,8 +288,8 @@ fn checks_valid_and_invalid_plans_without_writing() {
             "5: expected `### Todolist`",
         ),
         (
-            "# PLAN\n\n## Phase 1: Build\n\n### Todolist\n\n- [ ] Compile.\n\n### Acceptance Criteria\n\n- [ ] Test.\n\n---\n\n## Blocker\n",
-            "13: expected `## Phase 2:",
+            "# PLAN\n\n## Phase 1: Build\n\n### Todolist\n\n- [ ] Compile.\n\n### Acceptance Criteria\n\n- [ ] Test.\n- [ ] Stage the phase changes for review.\n- [ ] Commit the changes after review approval.\n\n---\n\n## Blocker\n",
+            "15: expected `## Phase 2:",
         ),
         (
             "# PLAN\n\n<!-- extra -->\n\n## Blocker\n",
@@ -250,8 +300,8 @@ fn checks_valid_and_invalid_plans_without_writing() {
             "3: expected `## Phase 1:",
         ),
         (
-            "# PLAN\n\n## Phase 1: Build\n\n### Todolist\n\n- [ ] Compile.\n\n### Acceptance Criteria\n\n- [ ] Test.\n\n<!-- outside blocker -->\n\n## Blocker\n",
-            "13: expected `## Phase 2:",
+            "# PLAN\n\n## Phase 1: Build\n\n### Todolist\n\n- [ ] Compile.\n\n### Acceptance Criteria\n\n- [ ] Test.\n- [ ] Stage the phase changes for review.\n- [ ] Commit the changes after review approval.\n\n<!-- outside blocker -->\n\n## Blocker\n",
+            "15: expected `## Phase 2:",
         ),
     ];
     for (source, expected) in cases {
