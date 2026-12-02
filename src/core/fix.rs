@@ -47,9 +47,9 @@ pub fn rebuild(source: &str) -> Result<String, Error> {
                     Some(value) => value,
                     None => text,
                 };
-                if heading == "Blocker" {
+                if text == plan::BLOCKER {
                     section = Section::Blocker;
-                } else if heading.starts_with("Accept")
+                } else if acceptance_heading(heading)
                     && matches!(section, Section::Todos | Section::Criteria)
                 {
                     section = Section::Criteria;
@@ -75,7 +75,7 @@ pub fn rebuild(source: &str) -> Result<String, Error> {
                     continue;
                 }
                 let heading = text.trim_start_matches('#').trim_start();
-                if heading.starts_with("Accept") {
+                if acceptance_heading(heading) {
                     section = Section::Criteria;
                     acceptance_level = Some(depth);
                 } else {
@@ -100,6 +100,11 @@ pub fn rebuild(source: &str) -> Result<String, Error> {
     render(&phases, &blocker)
 }
 
+fn acceptance_heading(heading: &str) -> bool {
+    let canonical = plan::CRITERIA.trim_start_matches('#').trim_start();
+    heading == canonical || heading.starts_with("Accept")
+}
+
 fn collect_items(
     phase: &mut Phase,
     section: Section,
@@ -112,8 +117,10 @@ fn collect_items(
         }
         end = item.offset + item.text.len();
         let text = item.text.trim_end();
-        let valid_parent = (text.starts_with("- [ ] ") || text.starts_with("- [x] "))
-            && text.get(6..).is_some_and(|body| !body.trim().is_empty());
+        let valid_parent = (text.starts_with(plan::OPEN) || text.starts_with(plan::COMPLETE))
+            && text
+                .get(plan::OPEN.len()..)
+                .is_some_and(|body| !body.trim().is_empty());
         for (index, task) in markdown::tasks(item.text)?.into_iter().enumerate() {
             if index == 0 && item.checked.is_some() && !valid_parent {
                 continue;
@@ -123,7 +130,11 @@ fn collect_items(
             if body.is_empty() {
                 continue;
             }
-            let marker = if task.checked { "- [x] " } else { "- [ ] " };
+            let marker = if task.checked {
+                plan::COMPLETE
+            } else {
+                plan::OPEN
+            };
             let formatted = format!("{marker}{body}");
             match section {
                 Section::Todos => phase.todos.push(formatted),
@@ -161,43 +172,34 @@ fn heading_depth(level: HeadingLevel) -> usize {
 }
 
 fn render(phases: &[Phase], blocker: &str) -> Result<String, Error> {
-    let mut output = String::from("# PLAN\n\n");
+    let mut output = format!("{}\n\n", plan::PLAN_HEADING);
     let mut number: usize = 0;
     for phase in phases {
         if phase.todos.is_empty() || phase.criteria.is_empty() {
             continue;
         }
         number += 1;
-        output.push_str("## Phase ");
-        let digits = number.to_string();
-        output.push_str(&digits);
-        output.push_str(": ");
-        output.push_str(&phase.title);
-        output.push_str("\n\n### Todolist\n\n");
-        let todos = phase.todos.join("\n");
-        output.push_str(&todos);
-        output.push_str("\n\n### Acceptance Criteria\n\n");
-        let criteria = phase.criteria.join("\n");
-        output.push_str(&criteria);
+        let mut criteria = phase.criteria.clone();
         let complete = phase
             .todos
             .iter()
             .chain(&phase.criteria)
-            .all(|item| item.starts_with("- [x] "));
+            .all(|item| item.starts_with(plan::COMPLETE));
         for required in plan::REQUIRED_CRITERIA {
             let present = phase
                 .criteria
                 .iter()
-                .any(|criterion| criterion.get(6..) == Some(required));
+                .any(|criterion| criterion.get(plan::OPEN.len()..) == Some(required));
             if !present {
-                let marker = if complete { "\n- [x] " } else { "\n- [ ] " };
-                output.push_str(marker);
-                output.push_str(required);
+                let marker = if complete { plan::COMPLETE } else { plan::OPEN };
+                criteria.push(format!("{marker}{required}"));
             }
         }
-        output.push_str("\n\n");
+        let rendered = plan::render_phase(number, &phase.title, &phase.todos, &criteria, "\n");
+        output.push_str(&rendered);
     }
-    output.push_str("## Blocker\n");
+    output.push_str(plan::BLOCKER);
+    output.push('\n');
     if !blocker.is_empty() {
         output.push('\n');
         let text = blocker.trim_end();
@@ -209,7 +211,8 @@ fn render(phases: &[Phase], blocker: &str) -> Result<String, Error> {
 }
 
 fn phase_title(heading: &str) -> &str {
-    if let Some(rest) = heading.strip_prefix("Phase ")
+    let prefix = plan::PHASE_PREFIX.trim_start_matches("## ");
+    if let Some(rest) = heading.strip_prefix(prefix)
         && let Some((number, title)) = rest.split_once(':')
         && number
             .chars()

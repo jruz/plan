@@ -27,6 +27,13 @@ test:
 run *ARGS='':
     just rust::run {{ ARGS }}
 
+example-generate:
+    #!/usr/bin/env nu
+    let temporary = (^mktemp --tmpdir=. .PLAN.example.XXXXXXXX | str trim)
+    ^sandbox cargo run --quiet -- example out> $temporary
+    ^chmod 0644 $temporary
+    mv --force $temporary PLAN.example.md
+
 skill-sync:
     rsync \
         --archive \

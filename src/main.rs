@@ -5,7 +5,7 @@ mod utils;
 use std::{num, path, process::ExitCode};
 
 use clap::Parser as _;
-use commands::{check, fix, insert, move_phase, prune, remove, version};
+use commands::{check, example, fix, insert, move_phase, prune, remove, version};
 use utils::replace_file;
 
 const PLAN_FILE: &str = "PLAN.md";
@@ -26,6 +26,8 @@ enum Command {
         #[arg(long)]
         json_schema: bool,
     },
+    #[command(about = "Print the canonical plan example")]
+    Example,
     #[command(
         about = "Rebuild PLAN.md, discarding unrecognized content",
         long_about = "Rebuild PLAN.md, discarding unrecognized content. Backs up PLAN.md before writing changes."
@@ -79,6 +81,10 @@ enum Command {
 async fn main() -> ExitCode {
     let file = path::Path::new(PLAN_FILE);
     let result = match Arguments::parse().command {
+        Some(Command::Example) => {
+            print!("{}", example::run());
+            return ExitCode::SUCCESS;
+        }
         Some(Command::Check { json, json_schema }) => {
             if json_schema {
                 println!("{}", check::SCHEMA);

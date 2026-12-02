@@ -1,4 +1,5 @@
 mod check;
+mod example;
 mod fix;
 mod help;
 mod insert;

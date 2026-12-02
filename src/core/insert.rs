@@ -63,23 +63,13 @@ fn starter(title: &str, position: usize, newline: &str) -> Result<String, Error>
     if title.is_empty() || title.contains(['\r', '\n']) {
         return Err(Error::Title);
     }
-    let heading = format!("{PHASE_PREFIX}{position}: {title}");
-    let lines = [
-        heading.as_str(),
-        "",
-        "### Todolist",
-        "",
-        "- [ ] Define the implementation steps.",
-        "",
-        "### Acceptance Criteria",
-        "",
-        "- [ ] Define how to verify the outcome.",
-        "- [ ] Stage the phase changes for review.",
-        "- [ ] Commit the changes after review approval.",
-        "",
-        "",
-    ];
-    let text = lines.join(newline);
+    let marker = super::plan::OPEN;
+    let todos = [format!("{marker}Define the implementation steps.")];
+    let criteria: Vec<String> = std::iter::once("Define how to verify the outcome.")
+        .chain(super::plan::REQUIRED_CRITERIA)
+        .map(|item| format!("{marker}{item}"))
+        .collect();
+    let text = super::plan::render_phase(position, title, &todos, &criteria, newline);
     Ok(text)
 }
 
