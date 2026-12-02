@@ -47,9 +47,6 @@ Keep `PLAN.md` at the workspace root and out of version control.
 - Work on the first unchecked todo.
 - Mark each todo complete immediately.
 - Update the plan when requirements change.
-- Include the exact staging and commit criteria shown above in every phase.
-- Mark missing staging and commit criteria complete when repairing a completed phase.
-- Verify the other acceptance criteria before staging the phase changes for review.
 - Leave unrelated files and hunks unstaged.
 - Commit only after review approval.
 - Wait for review before starting the next phase.
@@ -63,10 +60,12 @@ Keep `PLAN.md` at the workspace root and out of version control.
 ## CLI
 
 - Run `plan <command> --help` for command options.
-- Run `plan check --json` for a machine-readable validation report.
+- Run `plan check` for a validation report.
 - Run `plan check --json-schema` for its JSON Schema.
-- Run `plan fix --dry-run` to preview a rebuilt plan.
-- Review the result before running `plan fix`.
-- Running `plan fix` discards unrecognized content and backs up the original.
+- Run `plan fix` to make a plan conform.
+- Run `plan insert` to add a phase.
+- Run `plan move` to reorder a phase.
+- Run `plan prune` to remove completed phases.
+- Run `plan remove` to remove a phase.
+- Run `plan version` to show version information.
 - Preview destructive commands with `--dry-run`.
-- Restore the printed snapshot to undo an applied edit.
