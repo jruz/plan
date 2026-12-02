@@ -130,8 +130,8 @@ fn discards_incomplete_phases() {
 
 #[test]
 fn adds_only_missing_review_criteria_as_unchecked() {
-    let source = "# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [x] Done.\n\n### Acceptance Criteria\n\n- [x] Stage the phase changes for review.\n- [x] Verified.\n\n## Blocker\n";
-    let expected = "# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [x] Done.\n\n### Acceptance Criteria\n\n- [x] Stage the phase changes for review.\n- [x] Verified.\n- [ ] Commit the changes after review approval.\n\n## Blocker\n";
+    let source = "# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [ ] Done.\n\n### Acceptance Criteria\n\n- [x] Stage the phase changes for review.\n- [x] Verified.\n\n## Blocker\n";
+    let expected = "# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [ ] Done.\n\n### Acceptance Criteria\n\n- [x] Stage the phase changes for review.\n- [x] Verified.\n- [ ] Commit the changes after review approval.\n\n## Blocker\n";
     let directory = tempfile::tempdir().expect("directory");
     let root = directory.path();
     let file = root.join("PLAN.md");
@@ -142,6 +142,13 @@ fn adds_only_missing_review_criteria_as_unchecked() {
     assert!(run(root, &["check"]).status.success());
     assert!(run(root, &["prune"]).status.success());
     assert_eq!(fs::read_to_string(&file).expect("read"), expected);
+}
+
+#[test]
+fn adds_missing_review_criteria_as_checked_for_completed_phases() {
+    let source = "# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [x] Done.\n\n### Acceptance Criteria\n\n- [x] Verified.\n\n## Blocker\n";
+    let expected = "# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [x] Done.\n\n### Acceptance Criteria\n\n- [x] Verified.\n- [x] Stage the phase changes for review.\n- [x] Commit the changes after review approval.\n\n## Blocker\n";
+    assert_fixture(source, expected);
 }
 
 #[test]

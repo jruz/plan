@@ -179,13 +179,19 @@ fn render(phases: &[Phase], blocker: &str) -> Result<String, Error> {
         output.push_str("\n\n### Acceptance Criteria\n\n");
         let criteria = phase.criteria.join("\n");
         output.push_str(&criteria);
+        let complete = phase
+            .todos
+            .iter()
+            .chain(&phase.criteria)
+            .all(|item| item.starts_with("- [x] "));
         for required in plan::REQUIRED_CRITERIA {
             let present = phase
                 .criteria
                 .iter()
                 .any(|criterion| criterion.get(6..) == Some(required));
             if !present {
-                output.push_str("\n- [ ] ");
+                let marker = if complete { "\n- [x] " } else { "\n- [ ] " };
+                output.push_str(marker);
                 output.push_str(required);
             }
         }

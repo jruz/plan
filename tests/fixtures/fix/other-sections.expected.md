@@ -9,8 +9,8 @@
 ### Acceptance Criteria
 
 - [x] First criterion.
-- [ ] Stage the phase changes for review.
-- [ ] Commit the changes after review approval.
+- [x] Stage the phase changes for review.
+- [x] Commit the changes after review approval.
 
 ## Phase 2: Other
 

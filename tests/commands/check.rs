@@ -109,6 +109,34 @@ fn requires_exact_criteria_in_each_phase_and_rejects_edits() {
 }
 
 #[test]
+fn review_criteria_are_required_for_all_phases() {
+    let directory = tempfile::tempdir().expect("directory");
+    let root = directory.path();
+    let file = root.join("PLAN.md");
+    for (todo, criterion) in [("x", "x"), (" ", "x"), ("x", " ")] {
+        let source = format!(
+            "# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [{todo}] Done.\n\n### Acceptance Criteria\n\n- [{criterion}] Verified.\n\n## Blocker\n"
+        );
+        fs::write(&file, source).expect("write plan");
+        assert!(!check(root).status.success());
+        let output = process::Command::new(env!("CARGO_BIN_EXE_plan"))
+            .current_dir(root)
+            .args(["check", "--json"])
+            .output()
+            .expect("run check");
+        assert!(!output.status.success());
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("report");
+        let diagnostics = report
+            .get("diagnostics")
+            .and_then(serde_json::Value::as_array)
+            .expect("diagnostics");
+        assert_eq!(diagnostics.len(), 2);
+        assert!(diagnostics.iter().all(|diagnostic| diagnostic.get("code")
+            == Some(&serde_json::json!("missing_required_criterion"))));
+    }
+}
+
+#[test]
 fn reports_independent_errors_across_phases() {
     let directory = env::temp_dir().join(format!("plan-recovery-{}", process::id()));
     fs::create_dir_all(&directory).expect("create fixture directory");
