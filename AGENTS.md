@@ -32,6 +32,12 @@
 - `just test` runs tests after changes.
 - `slop-detector` checks for anti-patterns after changes.
 
+## Commit titles
+
+- Use the command name as the area for command-specific changes, such as `Fix`, `Check`, `Prune`, `Example`, `Skill`, etc.
+- Use `Plan` as the area for changes spanning multiple commands or the plan format.
+- Do not prefix component areas with `Plan`.
+
 ## CLI safety
 
 - Provide a `--dry-run` flag on every destructive command.
