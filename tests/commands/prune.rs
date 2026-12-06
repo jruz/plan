@@ -87,7 +87,7 @@ fn dry_run_prints_the_same_plan_that_apply_writes() {
     let backups = root.join(".plan");
     assert!(!backups.exists());
 
-    let first = apply_and_read_backup(root, &source);
+    let first = apply_and_read_backup(root, &source, &["prune"]);
     let actual = fs::read_to_string(&file).expect("read updated plan");
     assert_eq!(actual, proposed);
     let ignore = backups.join(".gitignore");
@@ -96,14 +96,14 @@ fn dry_run_prints_the_same_plan_that_apply_writes() {
 
     let second_source = REFERENCE.replace("## Blocker", "## Blocker\n\nUpdated blocker note.");
     fs::write(&file, &second_source).expect("write second plan");
-    let second = apply_and_read_backup(root, &second_source);
+    let second = apply_and_read_backup(root, &second_source, &["prune"]);
     assert_ne!(first, second);
     let first_contents = fs::read_to_string(first).expect("read first snapshot again");
     assert_eq!(first_contents, source);
 }
 
-fn apply_and_read_backup(root: &path::Path, source: &str) -> path::PathBuf {
-    let output = run(root, &["prune"]);
+fn apply_and_read_backup(root: &path::Path, source: &str, arguments: &[&str]) -> path::PathBuf {
+    let output = run(root, arguments);
     let diagnostic = stderr(&output);
     assert!(output.status.success(), "{diagnostic}");
     let message = stdout(&output);
@@ -129,6 +129,126 @@ fn apply_and_read_backup(root: &path::Path, source: &str) -> path::PathBuf {
     let snapshot = fs::read_to_string(&path).expect("read snapshot");
     assert_eq!(snapshot, source);
     path
+}
+
+#[test]
+fn todos_preview_and_apply_prune_checked_items_and_completed_phases() {
+    let checked_todo = "- [x] Show a diagnostic for an out-of-order phase.\n";
+    let criterion = "- [x] `plan check` accepts the corrected example.";
+    let source = REFERENCE
+        .replace(
+            "- [ ] Show a diagnostic for an out-of-order phase.\n",
+            checked_todo,
+        )
+        .replace(
+            "- [ ] `plan check` accepts the corrected example.",
+            criterion,
+        )
+        .replace('\n', "\r\n");
+    let (intro, rest) = source.split_once("## Phase 1:").expect("first phase");
+    let (_, open) = rest.split_once("## Phase 2:").expect("second phase");
+    let checked_todo = checked_todo.replace('\n', "\r\n");
+    let open = open.replace(&checked_todo, "");
+    let expected = format!("{intro}## Phase 1:{open}");
+    assert_todos_preview_and_apply(&source, &expected);
+}
+
+#[test]
+fn todos_preserve_bare_cr_phase_boundaries_and_heading_indentation() {
+    let (intro, phases) = REFERENCE.split_once("## Phase 1:").expect("first phase");
+    let (complete, open) = phases.split_once("## Phase 2:").expect("second phase");
+    let complete = complete.replace('\n', "\r");
+    let open = open.replace("## Blocker", " ## Blocker");
+    let open = open.replace('\n', "\r");
+    let first_todo = "- [ ] Show a diagnostic for an out-of-order phase.\r";
+    let checked_todo = "- [x] Show a diagnostic for an out-of-order phase.\r";
+    let with_checked = open.replace(first_todo, checked_todo);
+    let without_checked = open.replace(first_todo, "");
+    let expected = format!("{intro} ## Phase 1:{without_checked}");
+    let one_phase = format!("{intro} ## Phase 1:{with_checked}");
+    assert_todos_preview_and_apply(&one_phase, &expected);
+
+    let two_phases = format!("{intro}   ## Phase 1:{complete} ## Phase 2:{with_checked}");
+    assert_todos_preview_and_apply(&two_phases, &expected);
+}
+
+fn assert_todos_preview_and_apply(source: &str, expected: &str) {
+    let directory = tempfile::tempdir().expect("create test directory");
+    let root = directory.path();
+    let file = root.join("PLAN.md");
+    fs::write(&file, source).expect("write plan");
+
+    let preview = run(root, &["prune", "--todos", "--dry-run"]);
+    let preview_diagnostic = stderr(&preview);
+    assert!(preview.status.success(), "{preview_diagnostic}");
+    assert_eq!(stdout(&preview), expected);
+    assert_eq!(fs::read_to_string(&file).expect("read original"), source);
+    assert!(!root.join(".plan").exists());
+
+    apply_and_read_backup(root, source, &["prune", "--todos"]);
+    assert_eq!(
+        fs::read_to_string(&file).expect("read pruned plan"),
+        expected
+    );
+    let checked = run(root, &["check"]);
+    let diagnostic = stderr(&checked);
+    assert!(checked.status.success(), "{diagnostic}");
+}
+
+#[test]
+fn todos_preserve_unchecked_items_with_mixed_line_endings() {
+    let directory = tempfile::tempdir().expect("create test directory");
+    let root = directory.path();
+    let file = root.join("PLAN.md");
+    let open_phase = REFERENCE.replace("- [x] `just test` passes.", "- [ ] `just test` passes.");
+    let original_todos =
+        "- [x] Document the `plan check` command.\n- [x] Explain where diagnostics appear.\n";
+    let kept_todos = "- [ ] Keep A\n- [ ] Keep B\n";
+    let mixed_todos = format!("- [x] Done\r{kept_todos}- [x] Also done\r\n");
+    let source = open_phase.replace(original_todos, &mixed_todos);
+    let expected = open_phase.replace(original_todos, kept_todos);
+    fs::write(&file, &source).expect("write mixed-ending plan");
+
+    let checked = run(root, &["check"]);
+    let diagnostic = stderr(&checked);
+    assert!(checked.status.success(), "{diagnostic}");
+    apply_and_read_backup(root, &source, &["prune", "--todos"]);
+    let actual = fs::read_to_string(&file).expect("read pruned plan");
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn todos_keep_the_last_checked_item_and_then_do_nothing() {
+    let directory = tempfile::tempdir().expect("create test directory");
+    let root = directory.path();
+    let file = root.join("PLAN.md");
+    let first_todo = "- [x] Document the `plan check` command.\n";
+    let source = REFERENCE.replace("- [x] `just test` passes.", "- [ ] `just test` passes.");
+    let expected = source.replace(first_todo, "");
+    assert_prune(&source, &source, true);
+
+    fs::write(&file, &source).expect("write plan");
+    apply_and_read_backup(root, &source, &["prune", "--todos"]);
+    let actual = fs::read_to_string(&file).expect("read pruned plan");
+    assert_eq!(actual, expected);
+    assert!(actual.contains("- [x] Explain where diagnostics appear."));
+    let checked = run(root, &["check"]);
+    let diagnostic = stderr(&checked);
+    assert!(checked.status.success(), "{diagnostic}");
+
+    let fresh = tempfile::tempdir().expect("create no-op test directory");
+    let fresh_root = fresh.path();
+    let pruned = fresh_root.join("PLAN.md");
+    fs::write(&pruned, &expected).expect("write pruned plan");
+    let noop = run(fresh_root, &["prune", "--todos"]);
+    let noop_diagnostic = stderr(&noop);
+    assert!(noop.status.success(), "{noop_diagnostic}");
+    assert_eq!(stdout(&noop), "");
+    assert_eq!(
+        fs::read_to_string(&pruned).expect("read unchanged plan"),
+        expected
+    );
+    assert!(!fresh_root.join(".plan").exists());
 }
 
 #[test]

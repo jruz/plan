@@ -63,6 +63,11 @@ enum Command {
         long_about = "Remove completed phases and renumber the rest. Backs up PLAN.md before writing changes."
     )]
     Prune {
+        #[arg(
+            long,
+            help = "Also remove checked todos from unfinished phases, keeping at least one todo"
+        )]
+        todos: bool,
         #[arg(long, help = "Print the proposed plan without writing it")]
         dry_run: bool,
     },
@@ -142,9 +147,9 @@ async fn main() -> ExitCode {
             let result = move_phase::run(file, from, to, mode).await;
             edit_result(result)
         }
-        Some(Command::Prune { dry_run }) => {
+        Some(Command::Prune { dry_run, todos }) => {
             let mode = edit_mode(dry_run);
-            let result = prune::run(file, mode).await;
+            let result = prune::run(file, mode, todos).await;
             edit_result(result)
         }
         Some(Command::Remove { position, dry_run }) => {

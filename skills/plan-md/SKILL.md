@@ -66,6 +66,8 @@ Keep `PLAN.md` at the workspace root and out of version control.
 - Run `plan insert` to add a phase.
 - Run `plan move` to reorder a phase.
 - Run `plan prune` to remove completed phases.
+- Run `plan prune --todos` to also remove checked todos from unfinished phases.
+- `--todos` keeps the last todo in any unfinished phase with only checked todos.
 - Run `plan remove` to remove a phase.
 - Run `plan version` to show version information.
 - Preview destructive commands with `--dry-run`.

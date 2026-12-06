@@ -102,6 +102,7 @@ pub(in crate::core) struct Plan {
 
 pub(in crate::core) struct Phase {
     pub number: ops::Range<usize>,
+    pub removable_todos: Vec<ops::Range<usize>>,
     pub start: usize,
     pub status: Status,
 }
@@ -537,16 +538,16 @@ fn move_index(
     Ok(position - 1)
 }
 
-pub fn prune(source: &str) -> Result<Option<String>, Error> {
+pub fn prune(source: &str, todos: bool) -> Result<Option<String>, Error> {
     let plan = parse(source)?;
-    if !plan
-        .phases
-        .iter()
-        .any(|phase| phase.status == Status::Complete)
-    {
+    if !plan.phases.iter().any(|phase| {
+        phase.status == Status::Complete || (todos && !phase.removable_todos.is_empty())
+    }) {
         return Ok(None);
     }
-    let updated = retain(source, &plan, |_, phase| phase.status == Status::Open)?;
+    let updated = retain(source, &plan, todos, |_, phase| {
+        phase.status == Status::Open
+    })?;
     let replacement = Some(updated);
     Ok(replacement)
 }
@@ -558,12 +559,13 @@ pub fn remove(source: &str, position: num::NonZeroUsize) -> Result<String, Error
     if position > count {
         return Err(Error::RemovePosition { position, count });
     }
-    retain(source, &plan, |index, _| index + 1 != position)
+    retain(source, &plan, false, |index, _| index + 1 != position)
 }
 
 fn retain(
     source: &str,
     plan: &Plan,
+    prune_todos: bool,
     keep: impl Fn(usize, &Phase) -> bool,
 ) -> Result<String, Error> {
     let length = source.len();
@@ -571,18 +573,29 @@ fn retain(
     let mut cursor = 0;
     let mut number: usize = 1;
     let mut phases = plan.phases.iter().enumerate().peekable();
+    let boundary = if prune_todos {
+        heading_start
+    } else {
+        line_start
+    };
     while let Some((index, phase)) = phases.next() {
-        let start = line_start(source, phase.start)?;
+        let start = boundary(source, phase.start)?;
         append(&mut updated, source, cursor..start)?;
-        let end = match phases.peek() {
-            Some((_, next)) => line_start(source, next.start)?,
-            None => line_start(source, plan.blocker)?,
+        let next_heading = match phases.peek() {
+            Some((_, next)) => next.start,
+            None => plan.blocker,
         };
+        let end = boundary(source, next_heading)?;
         if keep(index, phase) {
             append(&mut updated, source, start..phase.number.start)?;
             let digits = number.to_string();
             updated.push_str(&digits);
-            append(&mut updated, source, phase.number.end..end)?;
+            let todos = if prune_todos {
+                phase.removable_todos.as_slice()
+            } else {
+                &[]
+            };
+            append_without_todos(&mut updated, source, phase.number.end..end, todos)?;
             number += 1;
         }
         cursor = end;
@@ -590,6 +603,27 @@ fn retain(
     append(&mut updated, source, cursor..length)?;
     check(&updated)?;
     Ok(updated)
+}
+
+fn append_without_todos(
+    output: &mut String,
+    source: &str,
+    range: ops::Range<usize>,
+    todos: &[ops::Range<usize>],
+) -> Result<(), Error> {
+    let mut cursor = range.start;
+    for todo in todos {
+        append(output, source, cursor..todo.start)?;
+        cursor = todo.end;
+    }
+    append(output, source, cursor..range.end)
+}
+
+fn heading_start(source: &str, offset: usize) -> Result<usize, Error> {
+    let prefix = source.get(..offset).ok_or(Error::EditRange)?;
+    let before_indent = prefix.trim_end_matches([' ', '\t']);
+    let start = before_indent.len();
+    Ok(start)
 }
 
 pub(in crate::core) fn line_start(source: &str, offset: usize) -> Result<usize, Error> {
@@ -673,6 +707,21 @@ fn section(
     Ok(())
 }
 
+fn todo_span(item: &markdown::Item<'_>) -> ops::Range<usize> {
+    let text = item.text;
+    let content = text.trim_end_matches([' ', '\t', '\r', '\n']);
+    let content_length = content.len();
+    let (_, trailing) = text.split_at(content_length);
+    let ending = trailing.trim_start_matches([' ', '\t']);
+    let width = match ending.as_bytes() {
+        [b'\r', b'\n', ..] => 2,
+        [] => 0,
+        [_, ..] => 1,
+    };
+    let length = text.len() - ending.len() + width;
+    item.offset..item.offset + length
+}
+
 fn valid_item(item: &markdown::Item<'_>) -> bool {
     let prefix = match item.checked {
         Some(true) => COMPLETE,
@@ -696,7 +745,10 @@ fn missing_criteria<'items>(
     })
 }
 
-fn checklist(sections: &mut Sections<'_, '_>, name: &str) -> Result<Status, Violation> {
+fn checklist<'blocks, 'source>(
+    sections: &mut Sections<'blocks, 'source>,
+    name: &str,
+) -> Result<(Status, &'blocks [markdown::Item<'source>]), Violation> {
     section(sections, HeadingLevel::H3, name)?;
     let message = CHECKLIST;
     let block = take(sections, message, |block| {
@@ -723,7 +775,7 @@ fn checklist(sections: &mut Sections<'_, '_>, name: &str) -> Result<Status, Viol
         let missing = format!("missing required acceptance criterion `{criterion}`");
         return invalid(block.offset + block.text.len(), &missing);
     }
-    Ok(status)
+    Ok((status, items))
 }
 
 fn validate(sections: &mut Sections<'_, '_>) -> Result<Plan, Violation> {
@@ -775,17 +827,26 @@ pub(in crate::core) fn phase(
     let digits = number.to_string();
     let message = expected_phase(number);
     let heading = take(sections, &message, |block| phase_heading(block, number))?;
-    let todos = checklist(sections, TODOS)?;
-    let criteria = checklist(sections, CRITERIA)?;
-    let status = match (todos, criteria) {
+    let (todo_status, todos) = checklist(sections, TODOS)?;
+    let (criteria_status, _) = checklist(sections, CRITERIA)?;
+    let status = match (todo_status, criteria_status) {
         (Status::Complete, Status::Complete) => Status::Complete,
         (Status::Open, _) | (_, Status::Open) => Status::Open,
     };
     let start = heading.offset;
     let digits_start = start + PHASE_PREFIX.len();
     let digits_end = digits_start + digits.len();
+    let removable_todos = todos
+        .iter()
+        .enumerate()
+        .filter(|(index, item)| {
+            item.checked == Some(true) && (todo_status == Status::Open || index + 1 < todos.len())
+        })
+        .map(|(_, item)| todo_span(item))
+        .collect();
     Ok(Phase {
         number: digits_start..digits_end,
+        removable_todos,
         start,
         status,
     })
