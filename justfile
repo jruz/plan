@@ -23,6 +23,7 @@ install:
 
 test:
     just rust::test
+    just nushell::test
 
 run *ARGS='':
     just rust::run {{ ARGS }}
@@ -45,3 +46,5 @@ skill-sync:
 [positional-arguments]
 release +ARGS:
     nu scripts/release.nu "$@"
+
+mod nushell '.just/nushell.just'
