@@ -1,3 +1,7 @@
+---
+mode: interactive
+---
+
 # PLAN
 
 ## Phase 1: Explain validation
@@ -14,6 +18,7 @@
 - [x] `just test` passes.
 - [x] `slop-detector` passes.
 - [x] Stage the phase changes for review.
+- [x] Obtain user approval.
 - [x] Commit the changes after review approval.
 
 ## Phase 2: Add troubleshooting guidance
@@ -31,6 +36,7 @@
 - [ ] `just test` passes.
 - [ ] `slop-detector` passes.
 - [ ] Stage the phase changes for review.
+- [ ] Obtain user approval.
 - [ ] Commit the changes after review approval.
 
 ## Blocker

@@ -38,8 +38,8 @@ pub fn insert(
         "\n"
     };
     let new_phase = match input {
-        Input::Fragment(fragment) => import(fragment, position, newline)?,
-        Input::Title(title) => starter(title, position, newline)?,
+        Input::Fragment(fragment) => import(fragment, position, newline, plan.mode)?,
+        Input::Title(title) => starter(title, position, newline, plan.mode)?,
     };
     let mut updated = String::new();
     append(&mut updated, source, 0..start)?;
@@ -58,22 +58,33 @@ pub fn insert(
     Ok(updated)
 }
 
-fn starter(title: &str, position: usize, newline: &str) -> Result<String, Error> {
+fn starter(
+    title: &str,
+    position: usize,
+    newline: &str,
+    mode: super::plan::Mode,
+) -> Result<String, Error> {
     let title = title.trim();
     if title.is_empty() || title.contains(['\r', '\n']) {
         return Err(Error::Title);
     }
     let marker = super::plan::OPEN;
     let todos = [format!("{marker}Define the implementation steps.")];
+    let requirements = super::plan::required(mode);
     let criteria: Vec<String> = std::iter::once("Define how to verify the outcome.")
-        .chain(super::plan::REQUIRED_CRITERIA)
+        .chain(requirements)
         .map(|item| format!("{marker}{item}"))
         .collect();
     let text = super::plan::render_phase(position, title, &todos, &criteria, newline);
     Ok(text)
 }
 
-fn import(source: &str, position: usize, newline: &str) -> Result<String, Error> {
+fn import(
+    source: &str,
+    position: usize,
+    newline: &str,
+    mode: super::plan::Mode,
+) -> Result<String, Error> {
     let blocks = markdown::blocks(source, 0)?;
     let block = blocks.first().ok_or(Error::FragmentHeading)?;
     let number = block
@@ -87,6 +98,7 @@ fn import(source: &str, position: usize, newline: &str) -> Result<String, Error>
     };
     let end = source.len();
     let mut sections = Sections {
+        mode,
         end,
         remaining: &blocks,
     };

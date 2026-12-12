@@ -3,6 +3,7 @@ mod example;
 mod fix;
 mod help;
 mod insert;
+mod mode;
 mod move_phase;
 mod prune;
 mod remove;

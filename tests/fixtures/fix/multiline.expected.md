@@ -1,3 +1,7 @@
+---
+mode: interactive
+---
+
 # PLAN
 
 ## Phase 1: Work
@@ -17,6 +21,7 @@
 - [x] Nested criterion
 - [ ] Final criterion
 - [ ] Stage the phase changes for review.
+- [ ] Obtain user approval.
 - [ ] Commit the changes after review approval.
 
 ## Blocker

@@ -56,7 +56,7 @@ fn preserves_multiline_task_status_and_nested_content() {
 
 #[test]
 fn strict_check_rejects_nested_tasks() {
-    let source = "# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [x] Parent\n  - [ ] Child\n\n### Acceptance Criteria\n\n- [x] Verified\n\n## Blocker\n";
+    let source = "---\nmode: interactive\n---\n\n# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [x] Parent\n  - [ ] Child\n\n### Acceptance Criteria\n\n- [x] Verified\n\n## Blocker\n";
     let directory = tempfile::tempdir().expect("directory");
     let root = directory.path();
     let file = root.join("PLAN.md");
@@ -131,7 +131,7 @@ fn discards_incomplete_phases() {
 #[test]
 fn adds_only_missing_review_criteria_as_unchecked() {
     let source = "# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [ ] Done.\n\n### Acceptance Criteria\n\n- [x] Stage the phase changes for review.\n- [x] Verified.\n\n## Blocker\n";
-    let expected = "# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [ ] Done.\n\n### Acceptance Criteria\n\n- [x] Stage the phase changes for review.\n- [x] Verified.\n- [ ] Commit the changes after review approval.\n\n## Blocker\n";
+    let expected = "---\nmode: interactive\n---\n\n# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [ ] Done.\n\n### Acceptance Criteria\n\n- [x] Stage the phase changes for review.\n- [x] Verified.\n- [ ] Obtain user approval.\n- [ ] Commit the changes after review approval.\n\n## Blocker\n";
     let directory = tempfile::tempdir().expect("directory");
     let root = directory.path();
     let file = root.join("PLAN.md");
@@ -145,10 +145,32 @@ fn adds_only_missing_review_criteria_as_unchecked() {
 }
 
 #[test]
-fn adds_missing_review_criteria_as_checked_for_completed_phases() {
+fn preserves_existing_criteria_for_completed_phases() {
     let source = "# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [x] Done.\n\n### Acceptance Criteria\n\n- [x] Verified.\n\n## Blocker\n";
-    let expected = "# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [x] Done.\n\n### Acceptance Criteria\n\n- [x] Verified.\n- [x] Stage the phase changes for review.\n- [x] Commit the changes after review approval.\n\n## Blocker\n";
+    let expected = "---\nmode: interactive\n---\n\n# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [x] Done.\n\n### Acceptance Criteria\n\n- [x] Verified.\n\n## Blocker\n";
     assert_fixture(source, expected);
+}
+
+#[test]
+fn retains_legacy_context_and_plain_acceptance_on_repeated_repairs() {
+    let directory = tempfile::tempdir().expect("directory");
+    let root = directory.path();
+    let file = root.join("PLAN.md");
+    let source = "---\nmax_iterations: 10\n---\n# Legacy\n\n## Goal\n\nKeep this ~~~ note.\n\n## Steps\n\n- [x] Done\n\n## Acceptance criteria\n\n- Check this\n";
+    fs::write(&file, source).expect("write");
+    let fixed = run(root, &["fix", "--keep-context"]);
+    assert!(fixed.status.success(), "{}", stderr(&fixed));
+    let output = fs::read_to_string(&file).expect("read");
+    assert!(output.contains(source));
+    assert!(output.contains("## Phase 1: Legacy"));
+    assert!(output.contains("- [ ] Check this"));
+    let shifted = output.replacen("# PLAN\n", "# PLAN\n\nExtra note.\n", 1);
+    fs::write(&file, shifted).expect("move archive");
+    for args in [&["fix"][..], &["fix", "--keep-context"], &["check"]] {
+        let result = run(root, args);
+        assert!(result.status.success(), "{}", stderr(&result));
+        assert_eq!(fs::read_to_string(&file).expect("read"), output);
+    }
 }
 
 #[test]

@@ -7,9 +7,10 @@ pub const SCHEMA: &str = r##"{
   "title": "Plan check report",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "file", "diagnostics"],
+  "required": ["schema_version", "file", "mode", "diagnostics"],
   "properties": {
-    "schema_version": {"const": 2},
+    "schema_version": {"const": 3},
+    "mode": {"enum": ["interactive", "unattended", null]},
     "file": {"const": "PLAN.md"},
     "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}}
   },
@@ -75,12 +76,15 @@ pub enum Diagnostic<'report> {
 pub struct Report<'report> {
     pub diagnostics: Vec<Diagnostic<'report>>,
     pub file: &'static str,
+    pub mode: Option<plan::Mode>,
     pub schema_version: u8,
 }
 
-pub fn report(result: &Result<Vec<plan::Diagnostic>, Error>) -> Report<'_> {
+type Checked = (Option<plan::Mode>, Vec<plan::Diagnostic>);
+
+pub fn report(result: &Result<Checked, Error>) -> Report<'_> {
     let diagnostics = match result {
-        Ok(issues) => issues
+        Ok((_, issues)) => issues
             .iter()
             .map(|issue| match issue {
                 plan::Diagnostic::Generic {
@@ -114,7 +118,12 @@ pub fn report(result: &Result<Vec<plan::Diagnostic>, Error>) -> Report<'_> {
         }
     };
     Report {
-        schema_version: 2,
+        schema_version: 3,
+        mode: if let Ok((mode, _)) = result {
+            *mode
+        } else {
+            None
+        },
         file: "PLAN.md",
         diagnostics,
     }
@@ -165,11 +174,16 @@ fn phase_ranges(locations: &[plan::Location]) -> String {
 }
 
 #[tracing::instrument(skip(file))]
-pub async fn run(file: &path::Path) -> Result<Vec<plan::Diagnostic>, Error> {
+pub async fn run(file: &path::Path) -> Result<Checked, Error> {
     let source = match tokio::fs::read_to_string(file).await {
         Ok(source) => source,
         Err(source) => return Err(Error::Read { source }),
     };
     let issues = plan::diagnostics(&source)?;
-    Ok(issues)
+    let mode = if let Ok((mode, _)) = plan::metadata(&source) {
+        Some(mode)
+    } else {
+        None
+    };
+    Ok((mode, issues))
 }

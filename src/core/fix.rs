@@ -24,8 +24,50 @@ enum Section {
     Todos,
 }
 
-pub fn rebuild(source: &str) -> Result<String, Error> {
-    let blocks = markdown::blocks(source, 0)?;
+fn legacy_header(source: &str) -> bool {
+    let mut lines = source.lines();
+    if lines.next() != Some("---") {
+        return false;
+    }
+    let mut found = false;
+    for line in lines {
+        if line == "---" {
+            return found;
+        }
+        let Some(("iteration" | "max_iterations", value)) = line.split_once(": ") else {
+            return false;
+        };
+        if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+            return false;
+        }
+        found = true;
+    }
+    false
+}
+
+fn archive(source: &str, blocks: &[markdown::Block<'_>], keep_context: bool) -> String {
+    if let Some(block) = blocks.iter().find(|block| plan::archived(block)) {
+        return block.text.trim_end().to_owned();
+    }
+    if !keep_context {
+        return String::new();
+    }
+    let mut fence = String::from("~~~");
+    while source.contains(&fence) {
+        fence.push('~');
+    }
+    let newline = if source.ends_with('\n') { "" } else { "\n" };
+    format!("{fence}plan-archive\n{source}{newline}{fence}")
+}
+
+pub fn rebuild(source: &str, keep_context: bool) -> Result<String, Error> {
+    let legacy = legacy_header(source);
+    let (mode, start) = if legacy || !source.starts_with("---") {
+        (plan::Mode::Interactive, 0)
+    } else {
+        plan::metadata(source)?
+    };
+    let blocks = markdown::blocks(source, start)?;
     let mut phases: Vec<Phase> = Vec::new();
     let mut section = Section::Other;
     let mut acceptance_level = None;
@@ -37,7 +79,10 @@ pub fn rebuild(source: &str) -> Result<String, Error> {
             if level == HeadingLevel::H1 {
                 title = match text.strip_prefix("# Plan: ") {
                     Some(value) => value,
-                    None => "PLAN",
+                    None => match text.strip_prefix("# ") {
+                        Some(name) if keep_context => name,
+                        _ => "PLAN",
+                    },
                 };
                 section = Section::Other;
                 acceptance_level = None;
@@ -94,10 +139,24 @@ pub fn rebuild(source: &str) -> Result<String, Error> {
         if let Some(phase) = phases.last_mut()
             && let markdown::Kind::List(items) = &block.kind
         {
-            collect_items(phase, section, items)?;
+            if keep_context
+                && matches!(section, Section::Criteria)
+                && items.iter().all(|item| item.checked.is_none())
+            {
+                for item in items {
+                    if let Some(body) = item.text.strip_prefix("- ") {
+                        let trimmed = body.trim();
+                        let criterion = flatten(trimmed);
+                        phase.criteria.push(format!("{}{criterion}", plan::OPEN));
+                    }
+                }
+            } else {
+                collect_items(phase, section, items)?;
+            }
         }
     }
-    render(&phases, &blocker)
+    let context = archive(source, &blocks, keep_context);
+    render(&phases, &blocker, mode, &context)
 }
 
 fn acceptance_heading(heading: &str) -> bool {
@@ -171,8 +230,17 @@ fn heading_depth(level: HeadingLevel) -> usize {
     }
 }
 
-fn render(phases: &[Phase], blocker: &str) -> Result<String, Error> {
-    let mut output = format!("{}\n\n", plan::PLAN_HEADING);
+fn render(
+    phases: &[Phase],
+    blocker: &str,
+    mode: plan::Mode,
+    context: &str,
+) -> Result<String, Error> {
+    let mut output = format!("{}\n\n{}\n\n", plan::header(mode), plan::PLAN_HEADING);
+    if !context.is_empty() {
+        output.push_str(context);
+        output.push_str("\n\n");
+    }
     let mut number: usize = 0;
     for phase in phases {
         if phase.todos.is_empty() || phase.criteria.is_empty() {
@@ -185,14 +253,23 @@ fn render(phases: &[Phase], blocker: &str) -> Result<String, Error> {
             .iter()
             .chain(&phase.criteria)
             .all(|item| item.starts_with(plan::COMPLETE));
-        for required in plan::REQUIRED_CRITERIA {
-            let present = phase
-                .criteria
-                .iter()
-                .any(|criterion| criterion.get(plan::OPEN.len()..) == Some(required));
-            if !present {
-                let marker = if complete { plan::COMPLETE } else { plan::OPEN };
-                criteria.push(format!("{marker}{required}"));
+        if !complete {
+            for required in plan::required(mode) {
+                if criteria
+                    .iter()
+                    .any(|item| item.get(plan::OPEN.len()..) == Some(required))
+                {
+                    continue;
+                }
+                let added = format!("{}{required}", plan::OPEN);
+                let before_commit = criteria
+                    .iter()
+                    .position(|item| item.get(plan::OPEN.len()..) == Some(plan::COMMIT));
+                if let Some(index) = before_commit {
+                    criteria.insert(index, added);
+                } else {
+                    criteria.push(added);
+                }
             }
         }
         let rendered = plan::render_phase(number, &phase.title, &phase.todos, &criteria, "\n");

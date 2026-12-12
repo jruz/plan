@@ -1,3 +1,7 @@
+---
+mode: interactive
+---
+
 # PLAN
 
 ## Blocker

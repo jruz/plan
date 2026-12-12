@@ -1,3 +1,7 @@
+---
+mode: interactive
+---
+
 # PLAN
 
 ## Phase 1: First
@@ -9,8 +13,6 @@
 ### Acceptance Criteria
 
 - [x] First criterion.
-- [x] Stage the phase changes for review.
-- [x] Commit the changes after review approval.
 
 ## Phase 2: Other
 
@@ -22,6 +24,7 @@
 
 - [ ] Unrelated criterion.
 - [ ] Stage the phase changes for review.
+- [ ] Obtain user approval.
 - [ ] Commit the changes after review approval.
 
 ## Phase 3: Second
@@ -34,6 +37,7 @@
 
 - [ ] Second criterion.
 - [ ] Stage the phase changes for review.
+- [ ] Obtain user approval.
 - [ ] Commit the changes after review approval.
 
 ## Blocker

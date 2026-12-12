@@ -2,13 +2,13 @@ use std::{env, fmt::Write as _, fs, process};
 
 use crate::utils::binary::{stderr, stdout};
 
-const PLAN: &str = "# PLAN\n\
+const PLAN: &str = "---\nmode: interactive\n---\n\n# PLAN\n\
 ## Phase 1: Build\n\n\
 ### Todolist\n\n\
 - [ ] Compile.\n\n\
 ### Acceptance Criteria\n\n\
 - [x] Run the tests.\n\
-- [ ] Stage the phase changes for review.\n\
+- [ ] Stage the phase changes for review.\n- [ ] Obtain user approval.\n\
 - [ ] Commit the changes after review approval.\n\n\
 ## Blocker\n\n\
 ```markdown\n\
@@ -40,7 +40,7 @@ fn json_report_and_schema_work_without_a_plan() {
     let schema_json: serde_json::Value =
         serde_json::from_slice(&schema.stdout).expect("parse schema");
     assert_eq!(schema_json.get("type"), Some(&serde_json::json!("object")));
-    let version: u8 = 2;
+    let version: u8 = 3;
     assert_eq!(
         schema_json.pointer("/properties/schema_version/const"),
         Some(&serde_json::json!(version))
@@ -130,7 +130,7 @@ fn requires_exact_criteria_in_each_phase_and_rejects_edits() {
 #[test]
 fn groups_exact_missing_sets_at_acceptance_headings() {
     let directory = tempfile::tempdir().expect("directory");
-    let mut source = String::from("# PLAN\n\n");
+    let mut source = String::from("---\nmode: interactive\n---\n\n# PLAN\n\n");
     let fixtures: [(usize, &str); 4] = [
         (1, ""),
         (2, "- [ ] Commit the changes after review approval.\n"),
@@ -138,7 +138,7 @@ fn groups_exact_missing_sets_at_acceptance_headings() {
         (4, "- [ ] Stage the phase changes for review.\n"),
     ];
     for (number, extra) in fixtures {
-        write!(source, "## Phase {number}: Work\n\n### Todolist\n\n- [ ] Work.\n\n### Acceptance Criteria\n\n- [ ] Verify.\n{extra}\n").expect("write source");
+        write!(source, "## Phase {number}: Work\n\n### Todolist\n\n- [ ] Work.\n\n### Acceptance Criteria\n\n- [ ] Verify.\n- [ ] Obtain user approval.\n{extra}\n").expect("write source");
     }
     source.push_str("## Blocker\n");
     let path = directory.path();
@@ -151,7 +151,7 @@ fn groups_exact_missing_sets_at_acceptance_headings() {
         .output()
         .expect("check");
     let failure: i32 = 1;
-    let version: u8 = 2;
+    let version: u8 = 3;
     assert_eq!(output.status.code(), Some(failure));
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("report");
     assert_eq!(
@@ -193,13 +193,13 @@ fn groups_exact_missing_sets_at_acceptance_headings() {
 }
 
 #[test]
-fn review_criteria_are_required_for_all_phases() {
+fn review_criteria_are_required_for_unfinished_phases() {
     let directory = tempfile::tempdir().expect("directory");
     let root = directory.path();
     let file = root.join("PLAN.md");
-    for (todo, criterion) in [("x", "x"), (" ", "x"), ("x", " ")] {
+    for (todo, criterion) in [(" ", "x"), ("x", " ")] {
         let source = format!(
-            "# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [{todo}] Done.\n\n### Acceptance Criteria\n\n- [{criterion}] Verified.\n\n## Blocker\n"
+            "---\nmode: interactive\n---\n\n# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [{todo}] Done.\n\n### Acceptance Criteria\n\n- [{criterion}] Verified.\n\n## Blocker\n"
         );
         fs::write(&file, source).expect("write plan");
         assert!(!check(root).status.success());
@@ -229,7 +229,7 @@ fn reports_independent_errors_across_phases() {
     let directory = env::temp_dir().join(format!("plan-recovery-{}", process::id()));
     fs::create_dir_all(&directory).expect("create fixture directory");
     let file = directory.join("PLAN.md");
-    let source = "# PLAN\n\n## Phase 9: Bad number\n\n### Todolist\n\n- invalid one\n- invalid two\n\n### Acceptance Criteria\n\n- invalid three\n\n## Phase 2: Next\n\n### Todolist\n\n- invalid four\n\n### Acceptance Criteria\n\n- [ ] Good\n\n## Blocker\n\n```markdown\n## Phase 99: Example\n```\n";
+    let source = "---\nmode: interactive\n---\n\n# PLAN\n\n## Phase 9: Bad number\n\n### Todolist\n\n- invalid one\n- invalid two\n\n### Acceptance Criteria\n\n- invalid three\n\n## Phase 2: Next\n\n### Todolist\n\n- invalid four\n\n### Acceptance Criteria\n\n- [ ] Good\n\n## Blocker\n\n```markdown\n## Phase 99: Example\n```\n";
     fs::write(file, source).expect("write fixture");
     let output = process::Command::new(env!("CARGO_BIN_EXE_plan"))
         .current_dir(&directory)
@@ -250,15 +250,15 @@ fn reports_independent_errors_across_phases() {
         .expect("group");
     let first_phase: u64 = 9;
     let second_phase: u64 = 2;
-    let first_line: u64 = 10;
-    let second_line: u64 = 20;
+    let first_line: u64 = 14;
+    let second_line: u64 = 24;
     assert_eq!(
         group.get("locations"),
         Some(
             &serde_json::json!([{"phase": first_phase, "line": first_line}, {"phase": second_phase, "line": second_line}])
         )
     );
-    let expected_lines: [u64; 5] = [3, 7, 8, 12, 18];
+    let expected_lines: [u64; 5] = [7, 11, 12, 16, 22];
     let expected = serde_json::json!(expected_lines);
     let expected = expected.as_array().expect("expected lines");
     let expected: Vec<_> = expected.iter().collect();
@@ -269,7 +269,7 @@ fn reports_independent_errors_across_phases() {
 #[test]
 fn reports_invalid_items_under_bare_phase_heading() {
     let directory = tempfile::tempdir().expect("create fixture directory");
-    let source = "# PLAN\n\n## Phase\n\n### Todolist\n\n- invalid one\n- invalid two\n\n### Acceptance Criteria\n\n- invalid three\n\n## Phase 2: Next\n\n### Todolist\n\n- invalid four\n\n### Acceptance Criteria\n\n- [ ] Good\n\n## Blocker\n";
+    let source = "---\nmode: interactive\n---\n\n# PLAN\n\n## Phase\n\n### Todolist\n\n- invalid one\n- invalid two\n\n### Acceptance Criteria\n\n- invalid three\n\n## Phase 2: Next\n\n### Todolist\n\n- invalid four\n\n### Acceptance Criteria\n\n- [ ] Good\n\n## Blocker\n";
     let path = directory.path();
     let file = path.join("PLAN.md");
     fs::write(file, source).expect("write fixture");
@@ -304,13 +304,14 @@ fn reports_invalid_items_under_bare_phase_heading() {
     assert_eq!(
         actual,
         [
-            (3, "invalid_phase_heading"),
-            (7, "invalid_checklist_item"),
-            (8, "invalid_checklist_item"),
+            (7, "invalid_phase_heading"),
+            (11, "invalid_checklist_item"),
             (12, "invalid_checklist_item"),
-            (14, "missing_required_criterion"),
-            (14, "missing_required_criterion"),
-            (18, "invalid_checklist_item"),
+            (16, "invalid_checklist_item"),
+            (18, "missing_required_criterion"),
+            (18, "missing_required_criterion"),
+            (18, "missing_required_criterion"),
+            (22, "invalid_checklist_item"),
         ]
     );
 }
@@ -318,7 +319,7 @@ fn reports_invalid_items_under_bare_phase_heading() {
 #[test]
 fn reports_missing_sections_and_headings_after_blocker() {
     let directory = tempfile::tempdir().expect("create fixture directory");
-    let source = "# Plan\n\n## Phase 7: First\n\n### Todolist\n\n- not a task\n\n\
+    let source = "---\nmode: interactive\n---\n\n# Plan\n\n## Phase 7: First\n\n### Todolist\n\n- not a task\n\n\
 ## Phase 2: Second\n\n### Todolist\n\n- [ ] Good\n\n### Acceptance Criteria\n\n- [ ] Good\n\n\
 ## Blocker\n\n## Unexpected\n\n# Also unexpected\n\n```markdown\n## Phase 99: Example\n```\n";
     let path = directory.path();
@@ -355,12 +356,12 @@ fn reports_missing_sections_and_headings_after_blocker() {
     assert_eq!(
         actual,
         [
-            (1, "invalid_plan_heading"),
-            (3, "invalid_phase_heading"),
-            (7, "invalid_checklist_item"),
-            (9, "missing_acceptance_criteria"),
-            (21, "section_after_blocker"),
-            (23, "section_after_blocker"),
+            (5, "invalid_plan_heading"),
+            (7, "invalid_phase_heading"),
+            (11, "invalid_checklist_item"),
+            (13, "missing_acceptance_criteria"),
+            (25, "section_after_blocker"),
+            (27, "section_after_blocker"),
         ]
     );
 }
@@ -392,41 +393,53 @@ fn checks_valid_and_invalid_plans_without_writing() {
         assert_eq!(unchanged, source);
     }
     let cases = [
-        ("# Plan", "1: expected `# PLAN`"),
-        ("# PLAN   ", "1: expected `# PLAN`"),
+        (
+            "---\nmode: interactive\n---\n\n# Plan",
+            "5: expected `# PLAN`",
+        ),
+        (
+            "---\nmode: interactive\n---\n\n# PLAN   ",
+            "5: expected `# PLAN`",
+        ),
         (
             "---\niteration: 1\nmax_iterations: 2\n---\n\n# PLAN\n\n## Blocker\n",
-            "1: expected `# PLAN`",
-        ),
-        ("# PLAN\n\nIntro\n", "3: expected `## Phase 1:"),
-        ("# PLAN\n\n## Specs\n", "3: expected `## Phase 1:"),
-        (
-            "# PLAN\n\n## Phase 2: Build\n\n### Todolist\n\n- [ ] Compile.\n\n### Acceptance Criteria\n\n- [ ] Test.\n\n## Blocker\n",
-            "3: expected `## Phase 1:",
+            "1: expected front matter",
         ),
         (
-            "# PLAN\n\n## Phase 1: Build\n\n### Todolist\n\n- [ ] Compile.\n\n### Acceptance Criteria\n\n## Blocker\n",
-            "11: expected a checklist",
+            "---\nmode: interactive\n---\n\n# PLAN\n\nIntro\n",
+            "7: expected `## Phase 1:",
         ),
         (
-            "# PLAN\n\n## Phase 1: Build\n\nDescription\n\n### Todolist\n\n- [ ] Compile.\n\n### Acceptance Criteria\n\n- [ ] Test.\n\n## Blocker\n",
-            "5: expected `### Todolist`",
+            "---\nmode: interactive\n---\n\n# PLAN\n\n## Specs\n",
+            "7: expected `## Phase 1:",
         ),
         (
-            "# PLAN\n\n## Phase 1: Build\n\n### Todolist\n\n- [ ] Compile.\n\n### Acceptance Criteria\n\n- [ ] Test.\n- [ ] Stage the phase changes for review.\n- [ ] Commit the changes after review approval.\n\n---\n\n## Blocker\n",
-            "15: expected `## Phase 2:",
+            "---\nmode: interactive\n---\n\n# PLAN\n\n## Phase 2: Build\n\n### Todolist\n\n- [ ] Compile.\n\n### Acceptance Criteria\n\n- [ ] Test.\n\n## Blocker\n",
+            "7: expected `## Phase 1:",
         ),
         (
-            "# PLAN\n\n<!-- extra -->\n\n## Blocker\n",
-            "3: expected `## Phase 1:",
+            "---\nmode: interactive\n---\n\n# PLAN\n\n## Phase 1: Build\n\n### Todolist\n\n- [ ] Compile.\n\n### Acceptance Criteria\n\n## Blocker\n",
+            "15: expected a checklist",
         ),
         (
-            "# PLAN\n\nExtra text\n\n## Blocker\n",
-            "3: expected `## Phase 1:",
+            "---\nmode: interactive\n---\n\n# PLAN\n\n## Phase 1: Build\n\nDescription\n\n### Todolist\n\n- [ ] Compile.\n\n### Acceptance Criteria\n\n- [ ] Test.\n\n## Blocker\n",
+            "9: expected `### Todolist`",
         ),
         (
-            "# PLAN\n\n## Phase 1: Build\n\n### Todolist\n\n- [ ] Compile.\n\n### Acceptance Criteria\n\n- [ ] Test.\n- [ ] Stage the phase changes for review.\n- [ ] Commit the changes after review approval.\n\n<!-- outside blocker -->\n\n## Blocker\n",
-            "15: expected `## Phase 2:",
+            "---\nmode: interactive\n---\n\n# PLAN\n\n## Phase 1: Build\n\n### Todolist\n\n- [ ] Compile.\n\n### Acceptance Criteria\n\n- [ ] Test.\n- [ ] Stage the phase changes for review.\n- [ ] Obtain user approval.\n- [ ] Commit the changes after review approval.\n\n---\n\n## Blocker\n",
+            "20: expected `## Phase 2:",
+        ),
+        (
+            "---\nmode: interactive\n---\n\n# PLAN\n\n<!-- extra -->\n\n## Blocker\n",
+            "7: expected `## Phase 1:",
+        ),
+        (
+            "---\nmode: interactive\n---\n\n# PLAN\n\nExtra text\n\n## Blocker\n",
+            "7: expected `## Phase 1:",
+        ),
+        (
+            "---\nmode: interactive\n---\n\n# PLAN\n\n## Phase 1: Build\n\n### Todolist\n\n- [ ] Compile.\n\n### Acceptance Criteria\n\n- [ ] Test.\n- [ ] Stage the phase changes for review.\n- [ ] Obtain user approval.\n- [ ] Commit the changes after review approval.\n\n<!-- outside blocker -->\n\n## Blocker\n",
+            "20: expected `## Phase 2:",
         ),
     ];
     for (source, expected) in cases {

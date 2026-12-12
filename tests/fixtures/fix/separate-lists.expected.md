@@ -1,3 +1,7 @@
+---
+mode: interactive
+---
+
 # PLAN
 
 ## Phase 1: Separate lists
@@ -13,6 +17,7 @@
 - [x] First check.
 - [ ] Second check.
 - [ ] Stage the phase changes for review.
+- [ ] Obtain user approval.
 - [ ] Commit the changes after review approval.
 
 ## Blocker

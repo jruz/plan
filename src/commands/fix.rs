@@ -22,10 +22,11 @@ pub enum Error {
 pub async fn run(
     file: &path::Path,
     mode: replace_file::Mode,
+    keep_context: bool,
 ) -> Result<replace_file::Outcome, Error> {
     let target = tokio::fs::canonicalize(file).await?;
     let source = tokio::fs::read_to_string(&target).await?;
-    let updated = fix::rebuild(&source)?;
+    let updated = fix::rebuild(&source, keep_context)?;
     if updated == source {
         return Ok(replace_file::Outcome::NoChange);
     }

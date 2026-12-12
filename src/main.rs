@@ -5,7 +5,7 @@ mod utils;
 use std::{num, path, process::ExitCode};
 
 use clap::Parser as _;
-use commands::{check, example, fix, insert, move_phase, prune, remove, version};
+use commands::{check, example, fix, insert, mode, move_phase, prune, remove, version};
 use utils::replace_file;
 
 const PLAN_FILE: &str = "PLAN.md";
@@ -27,12 +27,20 @@ enum Command {
         json_schema: bool,
     },
     #[command(about = "Print the canonical plan example")]
-    Example,
+    Example {
+        #[arg(long, default_value = "interactive")]
+        mode: mode::Mode,
+    },
     #[command(
         about = "Rebuild PLAN.md, discarding unrecognized content",
         long_about = "Rebuild PLAN.md, discarding unrecognized content. Backs up PLAN.md before writing changes."
     )]
     Fix {
+        #[arg(
+            long,
+            help = "Keep the original plan as an inert reference and import plain acceptance bullets"
+        )]
+        keep_context: bool,
         #[arg(long, help = "Print the proposed plan without writing it")]
         dry_run: bool,
     },
@@ -46,6 +54,12 @@ enum Command {
             help = "Import one phase from a Markdown file"
         )]
         from: Option<path::PathBuf>,
+        #[arg(long, help = "Print the proposed plan without writing it")]
+        dry_run: bool,
+    },
+    #[command(about = "Change the review mode for unfinished phases")]
+    Mode {
+        mode: mode::Mode,
         #[arg(long, help = "Print the proposed plan without writing it")]
         dry_run: bool,
     },
@@ -86,8 +100,8 @@ enum Command {
 async fn main() -> ExitCode {
     let file = path::Path::new(PLAN_FILE);
     let result = match Arguments::parse().command {
-        Some(Command::Example) => {
-            print!("{}", example::run());
+        Some(Command::Example { mode }) => {
+            print!("{}", example::run(mode));
             return ExitCode::SUCCESS;
         }
         Some(Command::Check { json, json_schema }) => {
@@ -107,8 +121,8 @@ async fn main() -> ExitCode {
                 }
             }
             return match result {
-                Ok(issues) if issues.is_empty() => ExitCode::SUCCESS,
-                Ok(issues) => {
+                Ok((_, issues)) if issues.is_empty() => ExitCode::SUCCESS,
+                Ok((_, issues)) => {
                     if !json {
                         for issue in issues {
                             let text = check::diagnostic_text(issue);
@@ -125,9 +139,17 @@ async fn main() -> ExitCode {
                 }
             };
         }
-        Some(Command::Fix { dry_run }) => {
+        Some(Command::Mode { mode, dry_run }) => {
+            let edit = edit_mode(dry_run);
+            let result = mode::run(file, edit, mode).await;
+            edit_result(result)
+        }
+        Some(Command::Fix {
+            dry_run,
+            keep_context,
+        }) => {
             let mode = edit_mode(dry_run);
-            let result = fix::run(file, mode).await;
+            let result = fix::run(file, mode, keep_context).await;
             edit_result(result)
         }
         Some(Command::Insert {
@@ -135,13 +157,7 @@ async fn main() -> ExitCode {
             title,
             from,
             dry_run,
-        }) => {
-            let mode = edit_mode(dry_run);
-            let title = title.as_deref();
-            let from = from.as_deref();
-            let result = insert::run(file, position, title, from, mode).await;
-            edit_result(result)
-        }
+        }) => insert_phase(file, position, title, from, dry_run).await,
         Some(Command::Move { from, to, dry_run }) => {
             let mode = edit_mode(dry_run);
             let result = move_phase::run(file, from, to, mode).await;
@@ -160,11 +176,8 @@ async fn main() -> ExitCode {
         Some(Command::Version) => {
             let output = version::run();
             print!("{}", output.text);
-            return if output.success {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::FAILURE
-            };
+            let code = u8::from(!output.success);
+            return ExitCode::from(code);
         }
         None => return ExitCode::SUCCESS,
     };
@@ -183,6 +196,19 @@ async fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+async fn insert_phase(
+    file: &path::Path,
+    position: num::NonZeroUsize,
+    title: Option<String>,
+    from: Option<path::PathBuf>,
+    dry_run: bool,
+) -> Result<replace_file::Outcome, String> {
+    let mode = edit_mode(dry_run);
+    let (title, from) = (title.as_deref(), from.as_deref());
+    let result = insert::run(file, position, title, from, mode).await;
+    edit_result(result)
 }
 
 fn edit_mode(dry_run: bool) -> replace_file::Mode {
