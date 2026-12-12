@@ -91,6 +91,7 @@
             gh
             git
             just
+            nu-lint
             nushell
             oxfmt
             podman

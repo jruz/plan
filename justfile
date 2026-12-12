@@ -7,11 +7,13 @@ mod tools '.just/tools.just'
 check:
     just just::fmt-check
     just oxfmt::fmt-check
+    just nushell::check
     just rust::check
 
 fix:
     just just::fmt-fix
     just oxfmt::fmt-fix
+    just nushell::fix
     just rust::fix
 
 setup:
