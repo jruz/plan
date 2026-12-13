@@ -30,6 +30,11 @@ test:
 run *ARGS='':
     just rust::run {{ ARGS }}
 
+[positional-arguments]
+projects-plan +ARGS:
+    just rust::build-host
+    nu scripts/projects-plan.nu "$@"
+
 example-generate:
     #!/usr/bin/env nu
     let temporary = (^mktemp --tmpdir=. .PLAN.example.XXXXXXXX | str trim)

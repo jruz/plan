@@ -32,6 +32,14 @@
 - `just test` runs tests after changes.
 - `slop-detector` checks for anti-patterns after changes.
 
+## Project plans
+
+Use the local build to check and repair `PLAN.md` files across projects and worktrees under `~/dev/projects`.
+
+- `just projects-plan check`
+- `just projects-plan fix --dry-run`
+- `just projects-plan fix`
+
 ## Commit titles
 
 - Use the command name as the area for command-specific changes, such as `Fix`, `Check`, `Prune`, `Example`, `Skill`, etc.
