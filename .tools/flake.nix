@@ -26,6 +26,8 @@
               fd
               just
               nixfmt
+              nu-lint
+              nushell
               renovate
               statix
               unstable.woodpecker-cli
