@@ -5,7 +5,7 @@ mod utils;
 use std::{num, path, process::ExitCode};
 
 use clap::Parser as _;
-use commands::{check, example, fix, insert, move_phase, prune, remove, reviewer, version};
+use commands::{check, example, fix, insert, move_phase, prune, remove, reviewer, skill, version};
 use utils::replace_file;
 
 const PLAN_FILE: &str = "PLAN.md";
@@ -31,6 +31,16 @@ enum Command {
         #[arg(long, default_value = "human")]
         reviewer: reviewer::Reviewer,
     },
+    #[command(flatten)]
+    Modify(EditCommand),
+    #[command(subcommand, about = "Manage the bundled plan-md skill")]
+    Skill(skill::Command),
+    #[command(about = "Show version and build metadata")]
+    Version,
+}
+
+#[derive(Debug, clap::Subcommand)]
+enum EditCommand {
     #[command(
         about = "Rebuild PLAN.md, discarding unrecognized content",
         long_about = "Rebuild PLAN.md, discarding unrecognized content. Backs up PLAN.md before writing changes."
@@ -92,8 +102,6 @@ enum Command {
         #[arg(long, help = "Print the proposed plan without writing it")]
         dry_run: bool,
     },
-    #[command(about = "Show version and build metadata")]
-    Version,
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -139,39 +147,30 @@ async fn main() -> ExitCode {
                 }
             };
         }
-        Some(Command::Reviewer { reviewer, dry_run }) => {
-            let edit = edit_mode(dry_run);
-            let result = reviewer::run(file, edit, reviewer).await;
-            edit_result(result)
-        }
-        Some(Command::Fix {
-            dry_run,
-            keep_context,
-        }) => {
-            let mode = edit_mode(dry_run);
-            let result = fix::run(file, mode, keep_context).await;
-            edit_result(result)
-        }
-        Some(Command::Insert {
-            position,
-            title,
-            from,
-            dry_run,
-        }) => insert_phase(file, position, title, from, dry_run).await,
-        Some(Command::Move { from, to, dry_run }) => {
-            let mode = edit_mode(dry_run);
-            let result = move_phase::run(file, from, to, mode).await;
-            edit_result(result)
-        }
-        Some(Command::Prune { dry_run, todos }) => {
-            let mode = edit_mode(dry_run);
-            let result = prune::run(file, mode, todos).await;
-            edit_result(result)
-        }
-        Some(Command::Remove { position, dry_run }) => {
-            let mode = edit_mode(dry_run);
-            let result = remove::run(file, position, mode).await;
-            edit_result(result)
+        Some(Command::Modify(command)) => edit_plan(file, command).await,
+        Some(Command::Skill(command)) => {
+            let (destinations, dry_run) = match skill::destinations(command) {
+                Ok(options) => options,
+                Err(error) => {
+                    eprintln!("{error}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let action = if dry_run {
+                "Would install"
+            } else {
+                "Installed"
+            };
+            for root in destinations {
+                match skill::run(root, dry_run).await {
+                    Ok(target) => println!("{action}: {}", target.display()),
+                    Err(error) => {
+                        eprintln!("{error}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            }
+            return ExitCode::SUCCESS;
         }
         Some(Command::Version) => {
             let output = version::run();
@@ -194,6 +193,48 @@ async fn main() -> ExitCode {
         Err(error) => {
             eprintln!("{PLAN_FILE}:{error}");
             ExitCode::FAILURE
+        }
+    }
+}
+
+async fn edit_plan(
+    file: &path::Path,
+    command: EditCommand,
+) -> Result<replace_file::Outcome, String> {
+    match command {
+        EditCommand::Reviewer { reviewer, dry_run } => {
+            let edit = edit_mode(dry_run);
+            let result = reviewer::run(file, edit, reviewer).await;
+            edit_result(result)
+        }
+        EditCommand::Fix {
+            dry_run,
+            keep_context,
+        } => {
+            let mode = edit_mode(dry_run);
+            let result = fix::run(file, mode, keep_context).await;
+            edit_result(result)
+        }
+        EditCommand::Insert {
+            position,
+            title,
+            from,
+            dry_run,
+        } => insert_phase(file, position, title, from, dry_run).await,
+        EditCommand::Move { from, to, dry_run } => {
+            let mode = edit_mode(dry_run);
+            let result = move_phase::run(file, from, to, mode).await;
+            edit_result(result)
+        }
+        EditCommand::Prune { dry_run, todos } => {
+            let mode = edit_mode(dry_run);
+            let result = prune::run(file, mode, todos).await;
+            edit_result(result)
+        }
+        EditCommand::Remove { position, dry_run } => {
+            let mode = edit_mode(dry_run);
+            let result = remove::run(file, position, mode).await;
+            edit_result(result)
         }
     }
 }
