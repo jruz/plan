@@ -1,72 +1,41 @@
 # plan
 
-CLI for working with `PLAN.md` files.
+A CLI and agent skill for managing implementation plans in Markdown.
 
-See [PLAN.example.md](PLAN.example.md) for the plan format.
+Break work into phases with actionable tasks, acceptance criteria, and a review process. Keep progress in `PLAN.md` across sessions and agents.
 
-## Reviewer
+## Installation
 
-Choose the reviewer for each phase:
+Download the binary from [Releases](https://github.com/jruz/plan/releases).
 
-- `human`: the user.
-- `orchestrator`: the main coordinating agent.
-- `agent`: a separate reviewer agent.
+### Agent skill
 
-```yaml
----
-reviewer: orchestrator
----
-```
-
-Generate a plan with `plan example --reviewer orchestrator`.
-Change the reviewer with `plan reviewer orchestrator`.
-
-The CLI validates the plan. The plan skill coordinates implementation and review.
-
-## Check a plan
+Install the bundled skill for your coding agent:
 
 ```sh
-plan check
+plan skill install --claude
+plan skill install --codex
 ```
 
-Use `--json` for machine-readable diagnostics.
-Use `--json-schema` for the report schema.
-
-## Fix a plan
+Or use a custom skills directory:
 
 ```sh
-plan fix --dry-run
-plan fix
+plan skill install --path ~/.pi/agent/skills
 ```
 
-Review the preview before applying changes. Unrecognized content is discarded and the original plan is backed up.
+## Getting started
 
-## Insert a phase
+Ask your agent to create a plan using the `plan-md` skill.
 
-```sh
-plan insert 2 "New phase"
-plan insert 2 --from phase.md
-```
+Choose who reviews each phase:
 
-## Move a phase
+- `human` — You review and approve.
+- `orchestrator` — The coordinating agent reviews the work.
+- `agent` — An independent agent reviews the work.
 
-```sh
-plan move 1 3
-```
+See [PLAN.example.md](PLAN.example.md) for a complete example.
 
-## Remove a phase
-
-```sh
-plan remove 2
-```
-
-## Remove completed phases
-
-```sh
-plan prune
-```
-
-Use `--dry-run` to preview changes. Applied changes are backed up before writing.
+Run `plan --help` to explore available commands.
 
 ## Licence
 
