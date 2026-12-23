@@ -1,5 +1,5 @@
 ---
-mode: interactive
+reviewer: human
 ---
 
 # PLAN
@@ -24,7 +24,6 @@ mode: interactive
 
 - [ ] Unrelated criterion.
 - [ ] Stage the phase changes for review.
-- [ ] Obtain user approval.
 - [ ] Commit the changes after review approval.
 
 ## Phase 3: Second
@@ -37,7 +36,6 @@ mode: interactive
 
 - [ ] Second criterion.
 - [ ] Stage the phase changes for review.
-- [ ] Obtain user approval.
 - [ ] Commit the changes after review approval.
 
 ## Blocker

@@ -10,7 +10,7 @@ def test-projects-plan []: nothing -> nothing {
     mkdir $worktree $backup
     let file = $worktree | path join PLAN.md
     let original = (open --raw PLAN.example.md
-        | str replace '- [ ] Obtain user approval.' '')
+        | str replace '- [ ] Stage the phase changes for review.' '')
     $original | save $file
     cp PLAN.example.md ($root | path join PLAN.md)
     cp $file ($backup | path join PLAN.md)
@@ -22,7 +22,7 @@ def test-projects-plan []: nothing -> nothing {
 
     let preview = (^nu scripts/projects-plan.nu fix --dry-run | complete)
     assert equal $preview.exit_code 0
-    assert ($preview.stderr | str contains '+- [ ] Obtain user approval.')
+    assert ($preview.stderr | str contains '+- [ ] Stage the phase changes for review.')
     assert equal (open --raw $file) $original
     assert not ($worktree | path join .plan | path exists)
 

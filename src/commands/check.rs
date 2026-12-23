@@ -7,10 +7,10 @@ pub const SCHEMA: &str = r##"{
   "title": "Plan check report",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "file", "mode", "diagnostics"],
+  "required": ["schema_version", "file", "reviewer", "diagnostics"],
   "properties": {
-    "schema_version": {"const": 3},
-    "mode": {"enum": ["interactive", "unattended", null]},
+    "schema_version": {"const": 4},
+    "reviewer": {"enum": ["human", "orchestrator", "agent", null]},
     "file": {"const": "PLAN.md"},
     "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}}
   },
@@ -76,11 +76,11 @@ pub enum Diagnostic<'report> {
 pub struct Report<'report> {
     pub diagnostics: Vec<Diagnostic<'report>>,
     pub file: &'static str,
-    pub mode: Option<plan::Mode>,
+    pub reviewer: Option<plan::Reviewer>,
     pub schema_version: u8,
 }
 
-type Checked = (Option<plan::Mode>, Vec<plan::Diagnostic>);
+type Checked = (Option<plan::Reviewer>, Vec<plan::Diagnostic>);
 
 pub fn report(result: &Result<Checked, Error>) -> Report<'_> {
     let diagnostics = match result {
@@ -118,9 +118,9 @@ pub fn report(result: &Result<Checked, Error>) -> Report<'_> {
         }
     };
     Report {
-        schema_version: 3,
-        mode: if let Ok((mode, _)) = result {
-            *mode
+        schema_version: 4,
+        reviewer: if let Ok((reviewer, _)) = result {
+            *reviewer
         } else {
             None
         },
@@ -180,10 +180,10 @@ pub async fn run(file: &path::Path) -> Result<Checked, Error> {
         Err(source) => return Err(Error::Read { source }),
     };
     let issues = plan::diagnostics(&source)?;
-    let mode = if let Ok((mode, _)) = plan::metadata(&source) {
-        Some(mode)
+    let reviewer = if let Ok((reviewer, _)) = plan::metadata(&source) {
+        Some(reviewer)
     } else {
         None
     };
-    Ok((mode, issues))
+    Ok((reviewer, issues))
 }

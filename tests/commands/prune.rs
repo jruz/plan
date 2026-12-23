@@ -37,8 +37,14 @@ fn assert_prune(source: &str, expected: &str, success: bool) {
 fn removes_completed_phases_without_touching_other_text() {
     let (intro, rest) = REFERENCE.split_once("## Phase 1:").expect("first phase");
     let (_, open) = rest.split_once("## Phase 2:").expect("second phase");
-    let source = REFERENCE.replace("Show how to fix", "See Phase 2 for how to fix");
-    let open = open.replace("Show how to fix", "See Phase 2 for how to fix");
+    let source = REFERENCE.replace(
+        "Let shoppers clear the category filter.",
+        "See Phase 2 to clear the category filter.",
+    );
+    let open = open.replace(
+        "Let shoppers clear the category filter.",
+        "See Phase 2 to clear the category filter.",
+    );
     let expected = format!("{intro}## Phase 1:{open}");
     assert_prune(&source, &expected, true);
     let crlf_source = source.replace('\n', "\r\n");
@@ -52,8 +58,8 @@ fn keeps_phases_with_any_open_item() {
         REFERENCE.replace("- [x] `just test` passes.", "- [ ] `just test` passes.");
     assert_prune(&open_criterion, &open_criterion, true);
     let open_todo = REFERENCE.replace(
-        "- [x] Explain where diagnostics",
-        "- [ ] Explain where diagnostics",
+        "- [x] Show matching products",
+        "- [ ] Show matching products",
     );
     assert_prune(&open_todo, &open_todo, true);
 }
@@ -80,8 +86,8 @@ fn dry_run_prints_the_same_plan_that_apply_writes() {
     let diagnostic = stderr(&preview);
     assert!(preview.status.success(), "{diagnostic}");
     let proposed = stdout(&preview);
-    assert!(proposed.contains("## Phase 1: Add troubleshooting guidance"));
-    assert!(!proposed.contains("## Phase 1: Explain validation"));
+    assert!(proposed.contains("## Phase 1: Filter search results"));
+    assert!(!proposed.contains("## Phase 1: Search products"));
     let unchanged = fs::read_to_string(&file).expect("read original");
     assert_eq!(unchanged, source);
     let backups = root.join(".plan");
@@ -133,15 +139,15 @@ fn apply_and_read_backup(root: &path::Path, source: &str, arguments: &[&str]) ->
 
 #[test]
 fn todos_preview_and_apply_prune_checked_items_and_completed_phases() {
-    let checked_todo = "- [x] Show a diagnostic for an out-of-order phase.\n";
-    let criterion = "- [x] `plan check` accepts the corrected example.";
+    let checked_todo = "- [x] Let shoppers filter search results by category.\n";
+    let criterion = "- [x] Clearing the category filter restores the unfiltered search results.";
     let source = REFERENCE
         .replace(
-            "- [ ] Show a diagnostic for an out-of-order phase.\n",
+            "- [ ] Let shoppers filter search results by category.\n",
             checked_todo,
         )
         .replace(
-            "- [ ] `plan check` accepts the corrected example.",
+            "- [ ] Clearing the category filter restores the unfiltered search results.",
             criterion,
         )
         .replace('\n', "\r\n");
@@ -160,8 +166,8 @@ fn todos_preserve_bare_cr_phase_boundaries_and_heading_indentation() {
     let complete = complete.replace('\n', "\r");
     let open = open.replace("## Blocker", " ## Blocker");
     let open = open.replace('\n', "\r");
-    let first_todo = "- [ ] Show a diagnostic for an out-of-order phase.\r";
-    let checked_todo = "- [x] Show a diagnostic for an out-of-order phase.\r";
+    let first_todo = "- [ ] Let shoppers filter search results by category.\r";
+    let checked_todo = "- [x] Let shoppers filter search results by category.\r";
     let with_checked = open.replace(first_todo, checked_todo);
     let without_checked = open.replace(first_todo, "");
     let expected = format!("{intro} ## Phase 1:{without_checked}");
@@ -201,8 +207,7 @@ fn todos_preserve_unchecked_items_with_mixed_line_endings() {
     let root = directory.path();
     let file = root.join("PLAN.md");
     let open_phase = REFERENCE.replace("- [x] `just test` passes.", "- [ ] `just test` passes.");
-    let original_todos =
-        "- [x] Document the `plan check` command.\n- [x] Explain where diagnostics appear.\n";
+    let original_todos = "- [x] Let shoppers search products by name.\n- [x] Show matching products in the results.\n";
     let kept_todos = "- [ ] Keep A\n- [ ] Keep B\n";
     let mixed_todos = format!("- [x] Done\r{kept_todos}- [x] Also done\r\n");
     let source = open_phase.replace(original_todos, &mixed_todos);
@@ -222,7 +227,7 @@ fn todos_keep_the_last_checked_item_and_then_do_nothing() {
     let directory = tempfile::tempdir().expect("create test directory");
     let root = directory.path();
     let file = root.join("PLAN.md");
-    let first_todo = "- [x] Document the `plan check` command.\n";
+    let first_todo = "- [x] Let shoppers search products by name.\n";
     let source = REFERENCE.replace("- [x] `just test` passes.", "- [ ] `just test` passes.");
     let expected = source.replace(first_todo, "");
     assert_prune(&source, &source, true);
@@ -231,7 +236,7 @@ fn todos_keep_the_last_checked_item_and_then_do_nothing() {
     apply_and_read_backup(root, &source, &["prune", "--todos"]);
     let actual = fs::read_to_string(&file).expect("read pruned plan");
     assert_eq!(actual, expected);
-    assert!(actual.contains("- [x] Explain where diagnostics appear."));
+    assert!(actual.contains("- [x] Show matching products in the results."));
     let checked = run(root, &["check"]);
     let diagnostic = stderr(&checked);
     assert!(checked.status.success(), "{diagnostic}");

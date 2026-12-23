@@ -56,7 +56,7 @@ fn preserves_multiline_task_status_and_nested_content() {
 
 #[test]
 fn strict_check_rejects_nested_tasks() {
-    let source = "---\nmode: interactive\n---\n\n# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [x] Parent\n  - [ ] Child\n\n### Acceptance Criteria\n\n- [x] Verified\n\n## Blocker\n";
+    let source = "---\nreviewer: human\n---\n\n# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [x] Parent\n  - [ ] Child\n\n### Acceptance Criteria\n\n- [x] Verified\n\n## Blocker\n";
     let directory = tempfile::tempdir().expect("directory");
     let root = directory.path();
     let file = root.join("PLAN.md");
@@ -131,7 +131,7 @@ fn discards_incomplete_phases() {
 #[test]
 fn adds_only_missing_review_criteria_as_unchecked() {
     let source = "# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [ ] Done.\n\n### Acceptance Criteria\n\n- [x] Stage the phase changes for review.\n- [x] Verified.\n\n## Blocker\n";
-    let expected = "---\nmode: interactive\n---\n\n# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [ ] Done.\n\n### Acceptance Criteria\n\n- [x] Stage the phase changes for review.\n- [x] Verified.\n- [ ] Obtain user approval.\n- [ ] Commit the changes after review approval.\n\n## Blocker\n";
+    let expected = "---\nreviewer: human\n---\n\n# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [ ] Done.\n\n### Acceptance Criteria\n\n- [x] Stage the phase changes for review.\n- [x] Verified.\n- [ ] Commit the changes after review approval.\n\n## Blocker\n";
     let directory = tempfile::tempdir().expect("directory");
     let root = directory.path();
     let file = root.join("PLAN.md");
@@ -147,7 +147,7 @@ fn adds_only_missing_review_criteria_as_unchecked() {
 #[test]
 fn preserves_existing_criteria_for_completed_phases() {
     let source = "# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [x] Done.\n\n### Acceptance Criteria\n\n- [x] Verified.\n\n## Blocker\n";
-    let expected = "---\nmode: interactive\n---\n\n# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [x] Done.\n\n### Acceptance Criteria\n\n- [x] Verified.\n\n## Blocker\n";
+    let expected = "---\nreviewer: human\n---\n\n# PLAN\n\n## Phase 1: Work\n\n### Todolist\n\n- [x] Done.\n\n### Acceptance Criteria\n\n- [x] Verified.\n\n## Blocker\n";
     assert_fixture(source, expected);
 }
 

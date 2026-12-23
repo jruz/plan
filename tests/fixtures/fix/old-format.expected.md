@@ -1,5 +1,5 @@
 ---
-mode: interactive
+reviewer: human
 ---
 
 # PLAN
@@ -17,7 +17,6 @@ mode: interactive
 
 - [x] Verified.
 - [ ] Stage the phase changes for review.
-- [ ] Obtain user approval.
 - [ ] Commit the changes after review approval.
 
 ## Phase 2: Second
@@ -31,7 +30,6 @@ mode: interactive
 
 - [ ] Test.
 - [ ] Stage the phase changes for review.
-- [ ] Obtain user approval.
 - [ ] Commit the changes after review approval.
 
 ## Blocker

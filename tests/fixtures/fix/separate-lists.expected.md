@@ -1,5 +1,5 @@
 ---
-mode: interactive
+reviewer: human
 ---
 
 # PLAN
@@ -17,7 +17,6 @@ mode: interactive
 - [x] First check.
 - [ ] Second check.
 - [ ] Stage the phase changes for review.
-- [ ] Obtain user approval.
 - [ ] Commit the changes after review approval.
 
 ## Blocker

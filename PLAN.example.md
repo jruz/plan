@@ -1,42 +1,42 @@
 ---
-mode: interactive
+reviewer: human
 ---
 
 # PLAN
 
-## Phase 1: Explain validation
+## Phase 1: Search products
 
 ### Todolist
 
-- [x] Document the `plan check` command.
-- [x] Explain where diagnostics appear.
+- [x] Let shoppers search products by name.
+- [x] Show matching products in the results.
 
 ### Acceptance Criteria
 
-- [x] `plan check` accepts a valid plan.
-- [x] `just check` passes.
+- [x] Searching for a known product in the browser shows it in the results.
+- [x] `just fix check` passes.
 - [x] `just test` passes.
+- [x] `just playwright` passes.
 - [x] `slop-detector` passes.
 - [x] Stage the phase changes for review.
-- [x] Obtain user approval.
 - [x] Commit the changes after review approval.
 
-## Phase 2: Add troubleshooting guidance
+## Phase 2: Filter search results
 
 ### Todolist
 
-- [ ] Show a diagnostic for an out-of-order phase.
-- [ ] Show the corrected phase heading.
+- [ ] Let shoppers filter search results by category.
+- [ ] Let shoppers clear the category filter.
 
 ### Acceptance Criteria
 
-- [ ] `plan check` rejects the broken example at the expected line.
-- [ ] `plan check` accepts the corrected example.
-- [ ] `just check` passes.
+- [ ] Selecting a category in the browser shows only products in that category.
+- [ ] Clearing the category filter restores the unfiltered search results.
+- [ ] `just fix check` passes.
 - [ ] `just test` passes.
+- [ ] `just playwright` passes.
 - [ ] `slop-detector` passes.
 - [ ] Stage the phase changes for review.
-- [ ] Obtain user approval.
 - [ ] Commit the changes after review approval.
 
 ## Blocker

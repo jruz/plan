@@ -5,9 +5,8 @@ use pulldown_cmark::HeadingLevel;
 use super::markdown;
 
 pub(in crate::core) const PHASE_PREFIX: &str = "## Phase ";
-const USER: &str = "Obtain user approval.";
-const REVIEWER: &str = "Obtain reviewer agent approval.";
 pub(in crate::core) const COMMIT: &str = "Commit the changes after review approval.";
+pub(in crate::core) const REQUIRED: [&str; 2] = ["Stage the phase changes for review.", COMMIT];
 
 const BLOCKER_LAST: &str = "`## Blocker` must be the last top-level section";
 const CHECKLIST: &str = "expected a checklist with `- [ ]` or `- [x]` items";
@@ -28,12 +27,12 @@ pub enum Error {
     FragmentCount,
     #[error(" import file must start with `## Phase N: <title>`")]
     FragmentHeading,
-    #[error("1: expected front matter with mode: interactive or mode: unattended")]
-    InvalidMode,
+    #[error("1: expected front matter with reviewer: human, orchestrator, or agent")]
+    InvalidReviewer,
     #[error(transparent)]
     Markdown(#[from] markdown::Error),
-    #[error("1: expected mode front matter; run plan fix --dry-run")]
-    MissingMode,
+    #[error("1: expected reviewer front matter; run plan fix --dry-run")]
+    MissingReviewer,
     #[error(" {endpoint} position {position} is out of range (plan has {count} phases)")]
     MovePosition {
         endpoint: &'static str,
@@ -57,9 +56,10 @@ pub(in crate::core) struct Violation {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Mode {
-    Interactive,
-    Unattended,
+pub enum Reviewer {
+    Agent,
+    Human,
+    Orchestrator,
 }
 
 pub enum Diagnostic {
@@ -103,18 +103,15 @@ enum Finding {
 
 pub(in crate::core) struct Sections<'blocks, 'source> {
     pub end: usize,
-    pub mode: Mode,
     pub remaining: &'blocks [markdown::Block<'source>],
 }
 
 pub(in crate::core) struct Plan {
     pub blocker: usize,
-    pub mode: Mode,
     pub phases: Vec<Phase>,
 }
 
 pub(in crate::core) struct Phase {
-    pub approvals: Vec<usize>,
     pub number: ops::Range<usize>,
     pub removable_todos: Vec<ops::Range<usize>>,
     pub start: usize,
@@ -127,29 +124,19 @@ pub(in crate::core) enum Status {
     Open,
 }
 
-pub(in crate::core) fn approval(mode: Mode) -> &'static str {
-    match mode {
-        Mode::Interactive => USER,
-        Mode::Unattended => REVIEWER,
+fn reviewer_name(reviewer: Reviewer) -> &'static str {
+    match reviewer {
+        Reviewer::Human => "human",
+        Reviewer::Orchestrator => "orchestrator",
+        Reviewer::Agent => "agent",
     }
 }
 
-pub(in crate::core) fn required(mode: Mode) -> [&'static str; 3] {
-    [
-        "Stage the phase changes for review.",
-        approval(mode),
-        COMMIT,
-    ]
+pub(in crate::core) fn header(reviewer: Reviewer) -> String {
+    format!("---\nreviewer: {}\n---", reviewer_name(reviewer))
 }
 
-pub(in crate::core) fn header(mode: Mode) -> &'static str {
-    match mode {
-        Mode::Interactive => "---\nmode: interactive\n---",
-        Mode::Unattended => "---\nmode: unattended\n---",
-    }
-}
-
-pub fn metadata(source: &str) -> Result<(Mode, usize), Error> {
+pub fn metadata(source: &str) -> Result<(Reviewer, usize), Error> {
     let mut rest = source;
     let mut line = || {
         let end = rest.find(['\n', '\r'])?;
@@ -158,43 +145,32 @@ pub fn metadata(source: &str) -> Result<(Mode, usize), Error> {
         Some(value)
     };
     if line() != Some("---") {
-        return Err(Error::MissingMode);
+        return Err(Error::MissingReviewer);
     }
-    let mode = match line() {
-        Some("mode: interactive") => Mode::Interactive,
-        Some("mode: unattended") => Mode::Unattended,
-        _ => return Err(Error::InvalidMode),
+    let reviewer = match line() {
+        Some("reviewer: human") => Reviewer::Human,
+        Some("reviewer: orchestrator") => Reviewer::Orchestrator,
+        Some("reviewer: agent") => Reviewer::Agent,
+        _ => return Err(Error::InvalidReviewer),
     };
     if line() != Some("---") {
-        return Err(Error::InvalidMode);
+        return Err(Error::InvalidReviewer);
     }
-    Ok((mode, source.len() - rest.len()))
+    Ok((reviewer, source.len() - rest.len()))
 }
 
-pub fn change_mode(source: &str, mode: Mode) -> Result<String, Error> {
-    let plan = parse(source)?;
-    if plan.mode == mode {
+pub fn change_reviewer(source: &str, reviewer: Reviewer) -> Result<String, Error> {
+    check(source)?;
+    let (current, end) = metadata(source)?;
+    if current == reviewer {
         let unchanged = source.to_owned();
         return Ok(unchanged);
     }
     let mut updated = source.to_owned();
-    for phase in plan
-        .phases
-        .iter()
-        .rev()
-        .filter(|phase| phase.status == Status::Open)
-    {
-        for start in &phase.approvals {
-            let end = start + OPEN.len() + approval(plan.mode).len();
-            updated.replace_range(*start..end, &format!("{OPEN}{}", approval(mode)));
-        }
-    }
-    let (_, end) = metadata(source)?;
     let prefix = source.get(..end).ok_or(Error::EditRange)?;
-    let new_header = match mode {
-        Mode::Interactive => prefix.replace("unattended", "interactive"),
-        Mode::Unattended => prefix.replace("interactive", "unattended"),
-    };
+    let previous = reviewer_name(current);
+    let selected = reviewer_name(reviewer);
+    let new_header = prefix.replace(previous, selected);
     updated.replace_range(..end, &new_header);
     check(&updated)?;
     Ok(updated)
@@ -229,42 +205,43 @@ pub(in crate::core) fn render_phase(
     .join(newline)
 }
 
-pub fn example(mode: Mode) -> String {
+pub fn example(reviewer: Reviewer) -> String {
     let phases = [
         (
-            "Explain validation",
+            "Search products",
             COMPLETE,
             [
-                "Document the `plan check` command.",
-                "Explain where diagnostics appear.",
+                "Let shoppers search products by name.",
+                "Show matching products in the results.",
             ],
-            vec!["`plan check` accepts a valid plan."],
+            vec!["Searching for a known product in the browser shows it in the results."],
         ),
         (
-            "Add troubleshooting guidance",
+            "Filter search results",
             OPEN,
             [
-                "Show a diagnostic for an out-of-order phase.",
-                "Show the corrected phase heading.",
+                "Let shoppers filter search results by category.",
+                "Let shoppers clear the category filter.",
             ],
             vec![
-                "`plan check` rejects the broken example at the expected line.",
-                "`plan check` accepts the corrected example.",
+                "Selecting a category in the browser shows only products in that category.",
+                "Clearing the category filter restores the unfiltered search results.",
             ],
         ),
     ];
-    let mut output = format!("{}\n\n{PLAN_HEADING}\n\n", header(mode));
+    let mut output = format!("{}\n\n{PLAN_HEADING}\n\n", header(reviewer));
     for (index, (title, marker, todos, criteria)) in phases.into_iter().enumerate() {
         let todos: Vec<String> = todos
             .into_iter()
             .map(|item| format!("{marker}{item}"))
             .collect();
-        let requirements = required(mode);
+        let requirements = REQUIRED;
         let criteria: Vec<String> = criteria
             .into_iter()
             .chain([
-                "`just check` passes.",
+                "`just fix check` passes.",
                 "`just test` passes.",
+                "`just playwright` passes.",
                 "`slop-detector` passes.",
             ])
             .chain(requirements)
@@ -284,14 +261,14 @@ pub fn check(source: &str) -> Result<(), Error> {
 }
 
 pub fn diagnostics(source: &str) -> Result<Vec<Diagnostic>, Error> {
-    let (mode, start) = match metadata(source) {
+    let (_, start) = match metadata(source) {
         Ok(info) => info,
         Err(error) => {
             return Ok(vec![Diagnostic::Generic {
-                code: if matches!(error, Error::MissingMode) {
-                    "missing_mode"
+                code: if matches!(error, Error::MissingReviewer) {
+                    "missing_reviewer"
                 } else {
-                    "invalid_mode"
+                    "invalid_reviewer"
                 },
                 line: 1,
                 message: error.to_string().trim_start_matches("1: ").to_owned(),
@@ -302,14 +279,13 @@ pub fn diagnostics(source: &str) -> Result<Vec<Diagnostic>, Error> {
     let end = source.len();
     let mut sections = Sections {
         remaining: &blocks,
-        mode,
         end,
     };
     let Err(first) = validate(&mut sections) else {
         let findings = Vec::new();
         return Ok(findings);
     };
-    let mut findings = recover(&blocks, end, mode);
+    let mut findings = recover(&blocks, end);
     if findings.is_empty() {
         findings.push(Finding::Generic {
             code: "invalid_structure",
@@ -378,7 +354,7 @@ pub(in crate::core) fn archived(block: &markdown::Block<'_>) -> bool {
         && block.text.trim_end().ends_with(fence)
 }
 
-fn recover(blocks: &[markdown::Block<'_>], end: usize, mode: Mode) -> Vec<Finding> {
+fn recover(blocks: &[markdown::Block<'_>], end: usize) -> Vec<Finding> {
     let mut findings = Vec::new();
     let body = match blocks.split_first() {
         Some((block, rest)) if heading(block, HeadingLevel::H1, PLAN_HEADING) => rest,
@@ -455,9 +431,8 @@ fn recover(blocks: &[markdown::Block<'_>], end: usize, mode: Mode) -> Vec<Findin
         {
             todos_done = items.iter().all(|item| item.checked == Some(true));
         }
-        let policy = (mode, todos_done);
         expected = recover_block(
-            policy,
+            todos_done,
             expected,
             ordinal,
             phase_number,
@@ -484,7 +459,7 @@ fn top_level_heading(block: &markdown::Block<'_>) -> bool {
 }
 
 fn recover_block(
-    (mode, todos_done): (Mode, bool),
+    todos_done: bool,
     expected: Expected,
     ordinal: usize,
     phase_number: Option<usize>,
@@ -512,7 +487,7 @@ fn recover_block(
                 if matches!(expected, Expected::CriteriaItems)
                     && !(todos_done && items.iter().all(|item| item.checked == Some(true)))
                 {
-                    let missing: Vec<_> = missing_criteria(items, mode).collect();
+                    let missing: Vec<_> = missing_criteria(items).collect();
                     if !missing.is_empty() {
                         if let Some(phase) = phase_number {
                             findings.push(Finding::Missing {
@@ -775,10 +750,9 @@ pub(in crate::core) fn append(
 }
 
 pub(in crate::core) fn parse(source: &str) -> Result<Plan, Error> {
-    let (mode, start) = metadata(source)?;
+    let (_, start) = metadata(source)?;
     let blocks = markdown::blocks(source, start)?;
     let mut sections = Sections {
-        mode,
         remaining: &blocks,
         end: source.len(),
     };
@@ -868,9 +842,8 @@ fn valid_item(item: &markdown::Item<'_>) -> bool {
 
 fn missing_criteria<'items>(
     items: &'items [markdown::Item<'_>],
-    mode: Mode,
 ) -> impl Iterator<Item = &'static str> + 'items {
-    required(mode).into_iter().filter(|criterion| {
+    REQUIRED.into_iter().filter(|criterion| {
         !items.iter().any(|item| {
             valid_item(item)
                 && item.text.trim_end_matches(['\r', '\n']).get(OPEN.len()..) == Some(*criterion)
@@ -937,7 +910,6 @@ fn validate(sections: &mut Sections<'_, '_>) -> Result<Plan, Violation> {
         return invalid(block.offset, BLOCKER_LAST);
     }
     Ok(Plan {
-        mode: sections.mode,
         blocker: blocker.offset,
         phases,
     })
@@ -966,23 +938,15 @@ pub(in crate::core) fn phase(
         (Status::Complete, Status::Complete) => Status::Complete,
         (Status::Open, _) | (_, Status::Open) => Status::Open,
     };
-    let mut approvals = Vec::new();
-    if status == Status::Open {
-        if let Some(criterion) = missing_criteria(criteria, sections.mode).next() {
-            let missing = format!("missing required acceptance criterion `{criterion}`");
-            let last = criteria.last().ok_or_else(|| Violation {
-                offset: heading.offset,
-                message: CHECKLIST.to_owned(),
-            })?;
-            return invalid(last.offset + last.text.len(), &missing);
-        }
-        let expected_approval = approval(sections.mode);
-        for item in criteria.iter().rev() {
-            if item.text.trim_end_matches(['\r', '\n']).get(OPEN.len()..) == Some(expected_approval)
-            {
-                approvals.push(item.offset);
-            }
-        }
+    if status == Status::Open
+        && let Some(criterion) = missing_criteria(criteria).next()
+    {
+        let missing = format!("missing required acceptance criterion `{criterion}`");
+        let last = criteria.last().ok_or_else(|| Violation {
+            offset: heading.offset,
+            message: CHECKLIST.to_owned(),
+        })?;
+        return invalid(last.offset + last.text.len(), &missing);
     }
     let start = heading.offset;
     let digits_start = start + PHASE_PREFIX.len();
@@ -996,7 +960,6 @@ pub(in crate::core) fn phase(
         .map(|(_, item)| todo_span(item))
         .collect();
     Ok(Phase {
-        approvals,
         number: digits_start..digits_end,
         removable_todos,
         start,

@@ -1,5 +1,5 @@
 use crate::core::plan;
 
-pub fn run(mode: plan::Mode) -> String {
-    plan::example(mode)
+pub fn run(reviewer: plan::Reviewer) -> String {
+    plan::example(reviewer)
 }

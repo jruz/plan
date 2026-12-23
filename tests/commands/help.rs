@@ -8,7 +8,7 @@ fn describes_template() {
     assert!(help.contains("plan"));
     assert!(help.contains("--help"));
     assert!(help.contains("--version"));
-    assert!(help.contains("version  Show version and build metadata"));
+    assert!(help.contains("version   Show version and build metadata"));
 }
 
 #[test]

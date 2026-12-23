@@ -5,7 +5,7 @@ mod utils;
 use std::{num, path, process::ExitCode};
 
 use clap::Parser as _;
-use commands::{check, example, fix, insert, mode, move_phase, prune, remove, version};
+use commands::{check, example, fix, insert, move_phase, prune, remove, reviewer, version};
 use utils::replace_file;
 
 const PLAN_FILE: &str = "PLAN.md";
@@ -28,8 +28,8 @@ enum Command {
     },
     #[command(about = "Print the canonical plan example")]
     Example {
-        #[arg(long, default_value = "interactive")]
-        mode: mode::Mode,
+        #[arg(long, default_value = "human")]
+        reviewer: reviewer::Reviewer,
     },
     #[command(
         about = "Rebuild PLAN.md, discarding unrecognized content",
@@ -54,12 +54,6 @@ enum Command {
             help = "Import one phase from a Markdown file"
         )]
         from: Option<path::PathBuf>,
-        #[arg(long, help = "Print the proposed plan without writing it")]
-        dry_run: bool,
-    },
-    #[command(about = "Change the review mode for unfinished phases")]
-    Mode {
-        mode: mode::Mode,
         #[arg(long, help = "Print the proposed plan without writing it")]
         dry_run: bool,
     },
@@ -92,6 +86,12 @@ enum Command {
         #[arg(long, help = "Print the proposed plan without writing it")]
         dry_run: bool,
     },
+    #[command(about = "Change the plan reviewer")]
+    Reviewer {
+        reviewer: reviewer::Reviewer,
+        #[arg(long, help = "Print the proposed plan without writing it")]
+        dry_run: bool,
+    },
     #[command(about = "Show version and build metadata")]
     Version,
 }
@@ -100,8 +100,8 @@ enum Command {
 async fn main() -> ExitCode {
     let file = path::Path::new(PLAN_FILE);
     let result = match Arguments::parse().command {
-        Some(Command::Example { mode }) => {
-            print!("{}", example::run(mode));
+        Some(Command::Example { reviewer }) => {
+            print!("{}", example::run(reviewer));
             return ExitCode::SUCCESS;
         }
         Some(Command::Check { json, json_schema }) => {
@@ -139,9 +139,9 @@ async fn main() -> ExitCode {
                 }
             };
         }
-        Some(Command::Mode { mode, dry_run }) => {
+        Some(Command::Reviewer { reviewer, dry_run }) => {
             let edit = edit_mode(dry_run);
-            let result = mode::run(file, edit, mode).await;
+            let result = reviewer::run(file, edit, reviewer).await;
             edit_result(result)
         }
         Some(Command::Fix {

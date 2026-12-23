@@ -1,5 +1,5 @@
 ---
-mode: interactive
+reviewer: human
 ---
 
 # PLAN
@@ -19,7 +19,6 @@ mode: interactive
 - [ ] Criterion three.
 - [ ] Criterion four.
 - [ ] Stage the phase changes for review.
-- [ ] Obtain user approval.
 - [ ] Commit the changes after review approval.
 
 ## Blocker

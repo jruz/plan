@@ -1,5 +1,5 @@
 ---
-mode: interactive
+reviewer: human
 ---
 
 # PLAN
@@ -15,7 +15,6 @@ mode: interactive
 
 - [ ] The experiment runs.
 - [ ] Stage the phase changes for review.
-- [ ] Obtain user approval.
 - [ ] Commit the changes after review approval.
 
 ## Blocker

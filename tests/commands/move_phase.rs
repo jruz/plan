@@ -3,8 +3,8 @@ use std::{fs, path, process};
 use crate::utils::binary::{stderr, stdout};
 
 const REFERENCE: &str = include_str!("../../PLAN.example.md");
-const FIRST: &str = "## Phase 1: Explain validation";
-const SECOND: &str = "## Phase 2: Add troubleshooting guidance";
+const FIRST: &str = "## Phase 1: Search products";
+const SECOND: &str = "## Phase 2: Filter search results";
 const THIRD: &str = "## Phase 3: Review Phase 1";
 
 fn run(root: &path::Path, arguments: &[&str]) -> process::Output {
@@ -23,7 +23,10 @@ fn moves_in_both_directions_and_preserves_the_original_snapshot() {
     let (prefix, phases) = REFERENCE.split_once(FIRST).expect("first phase");
     let (first_body, rest) = phases.split_once(SECOND).expect("second phase");
     let (second_body, _) = rest.split_once("## Blocker").expect("blocker");
-    let third_body = second_body.replace("out-of-order phase number", "reference to Phase 1");
+    let third_body = second_body.replace(
+        "Let shoppers clear the category filter.",
+        "See Phase 1 before clearing the category filter.",
+    );
     let blocker = "## Blocker\n\nKeep this note about Phase 1.";
     let original =
         format!("{prefix}{FIRST}{first_body}{SECOND}{second_body}{THIRD}{third_body}{blocker}");
@@ -31,7 +34,7 @@ fn moves_in_both_directions_and_preserves_the_original_snapshot() {
     fs::write(&file, &original).expect("write input plan");
 
     let expected = format!(
-        "{prefix}## Phase 1: Add troubleshooting guidance{second_body}## Phase 2: Review Phase 1{third_body}## Phase 3: Explain validation{first_body}{blocker}"
+        "{prefix}## Phase 1: Filter search results{second_body}## Phase 2: Review Phase 1{third_body}## Phase 3: Search products{first_body}{blocker}"
     );
     let expected = expected.replace('\n', "\r\n");
     let preview = run(root, &["move", "1", "3", "--dry-run"]);

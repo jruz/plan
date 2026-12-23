@@ -3,7 +3,7 @@ use std::{fs, path, process};
 use crate::utils::binary::{stderr, stdout};
 
 const REFERENCE: &str = include_str!("../../PLAN.example.md");
-const FRAGMENT: &str = "## Phase 42: Import me\n\n### Todolist\n\n- [x] Draft the change.\n\n### Acceptance Criteria\n\n- [ ] Test the change.\n- [ ] Stage the phase changes for review.\n- [ ] Obtain user approval.\n- [ ] Commit the changes after review approval.";
+const FRAGMENT: &str = "## Phase 42: Import me\n\n### Todolist\n\n- [x] Draft the change.\n\n### Acceptance Criteria\n\n- [ ] Test the change.\n- [ ] Stage the phase changes for review.\n- [ ] Commit the changes after review approval.";
 
 fn run(root: &path::Path, arguments: &[&str]) -> process::Output {
     process::Command::new(env!("CARGO_BIN_EXE_plan"))
@@ -30,23 +30,23 @@ fn inserts_before_between_and_after_existing_phases() {
             "1",
             [
                 "## Phase 1: Starter",
-                "## Phase 2: Explain validation",
-                "## Phase 3: Add troubleshooting guidance",
+                "## Phase 2: Search products",
+                "## Phase 3: Filter search results",
             ],
         ),
         (
             "2",
             [
-                "## Phase 1: Explain validation",
+                "## Phase 1: Search products",
                 "## Phase 2: Starter",
-                "## Phase 3: Add troubleshooting guidance",
+                "## Phase 3: Filter search results",
             ],
         ),
         (
             "3",
             [
-                "## Phase 1: Explain validation",
-                "## Phase 2: Add troubleshooting guidance",
+                "## Phase 1: Search products",
+                "## Phase 2: Filter search results",
                 "## Phase 3: Starter",
             ],
         ),
@@ -81,7 +81,7 @@ fn imports_a_phase_and_keeps_the_original_backup() {
     let proposed = stdout(&preview);
     let expected_phase = FRAGMENT.replacen("## Phase 42:", "## Phase 2:", 1);
     assert!(proposed.contains(&expected_phase));
-    assert!(proposed.contains("## Phase 3: Add troubleshooting guidance"));
+    assert!(proposed.contains("## Phase 3: Filter search results"));
 
     let applied = run(root, &["insert", "2", "--from", "phase.md"]);
     let apply_diagnostic = stderr(&applied);

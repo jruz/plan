@@ -2,7 +2,7 @@ use std::{io, path};
 
 use crate::{core::plan, utils::replace_file};
 
-pub type Mode = plan::Mode;
+pub type Reviewer = plan::Reviewer;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -24,11 +24,11 @@ pub enum Error {
 pub async fn run(
     file: &path::Path,
     mode: replace_file::Mode,
-    review: plan::Mode,
+    reviewer: plan::Reviewer,
 ) -> Result<replace_file::Outcome, Error> {
     let target = tokio::fs::canonicalize(file).await?;
     let source = tokio::fs::read_to_string(&target).await?;
-    let updated = plan::change_mode(&source, review)?;
+    let updated = plan::change_reviewer(&source, reviewer)?;
     if updated == source {
         return Ok(replace_file::Outcome::NoChange);
     }

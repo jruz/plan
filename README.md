@@ -4,22 +4,24 @@ CLI for working with `PLAN.md` files.
 
 See [PLAN.example.md](PLAN.example.md) for the plan format.
 
-## Review mode
+## Reviewer
 
-Start PLAN.md with:
+Choose the reviewer for each phase:
+
+- `human`: the user.
+- `orchestrator`: the main coordinating agent.
+- `agent`: a separate reviewer agent.
 
 ```yaml
 ---
-mode: interactive
+reviewer: orchestrator
 ---
 ```
 
-Use `plan example --mode unattended` for independent agent review.
-Preview a switch with `plan mode unattended --dry-run`.
-Run `plan mode interactive` to return to user review.
+Generate a plan with `plan example --reviewer orchestrator`.
+Change the reviewer with `plan reviewer orchestrator`.
 
-Switching resets pending approvals and preserves completed phases.
-The CLI checks the checklist. The plan skill coordinates reviews and commits.
+The CLI validates the plan. The plan skill coordinates implementation and review.
 
 ## Check a plan
 
@@ -27,7 +29,8 @@ The CLI checks the checklist. The plan skill coordinates reviews and commits.
 plan check
 ```
 
-Report version 3 includes the mode or null when unavailable. Use `--json` for machine-readable diagnostics or `--json-schema` for the report schema.
+Use `--json` for machine-readable diagnostics.
+Use `--json-schema` for the report schema.
 
 ## Fix a plan
 

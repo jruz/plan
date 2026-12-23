@@ -10,34 +10,33 @@ fn run(root: &path::Path, args: &[&str]) -> process::Output {
 }
 
 #[test]
-fn switches_only_open_phases() {
+fn switches_reviewer_without_changing_phase_content() {
     let directory = tempfile::tempdir().expect("directory");
     let root = directory.path();
     let file = root.join("PLAN.md");
-    let source = include_str!("../../PLAN.example.md")
-        .replace("- [ ] Obtain user approval.", "- [x] Obtain user approval.");
-    fs::write(&file, &source).expect("write");
-    let preview = run(root, &["mode", "unattended", "--dry-run"]);
+    let source = include_str!("../../PLAN.example.md");
+    fs::write(&file, source).expect("write");
+    let preview = run(root, &["reviewer", "agent", "--dry-run"]);
     let proposed = stdout(&preview);
-    assert!(proposed.contains("- [x] Obtain user approval."));
-    assert!(proposed.contains("- [ ] Obtain reviewer agent approval."));
+    let expected = source.replacen("reviewer: human", "reviewer: agent", 1);
+    assert_eq!(proposed, expected);
     assert_eq!(fs::read_to_string(&file).expect("read"), source);
-    assert!(run(root, &["mode", "unattended"]).status.success());
+    assert!(run(root, &["reviewer", "agent"]).status.success());
     assert_eq!(fs::read_to_string(&file).expect("read"), proposed);
     assert!(root.join(".plan").exists());
     assert!(run(root, &["insert", "3", "More"]).status.success());
     let check = run(root, &["check", "--json"]);
     assert!(check.status.success());
-    assert!(stdout(&check).contains("\"mode\":\"unattended\""));
-    assert!(run(root, &["mode", "interactive"]).status.success());
+    assert!(stdout(&check).contains("\"reviewer\":\"agent\""));
+    assert!(run(root, &["reviewer", "human"]).status.success());
 }
 
 #[test]
-fn rejects_missing_and_invalid_modes() {
+fn rejects_missing_and_invalid_reviewers() {
     let directory = tempfile::tempdir().expect("directory");
     let root = directory.path();
     let file = root.join("PLAN.md");
-    for prefix in ["", "---\nmode: unknown\n---\n", "---\n---\n"] {
+    for prefix in ["", "---\nreviewer: unknown\n---\n", "---\n---\n"] {
         let source = format!("{prefix}# PLAN\n\n## Blocker\n");
         fs::write(&file, &source).expect("write");
         assert!(!run(root, &["check"]).status.success());

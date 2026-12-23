@@ -3,8 +3,8 @@ use std::{fs, path, process};
 use crate::utils::binary::{stderr, stdout};
 
 const REFERENCE: &str = include_str!("../../PLAN.example.md");
-const FIRST: &str = "## Phase 1: Explain validation";
-const SECOND: &str = "## Phase 2: Add troubleshooting guidance";
+const FIRST: &str = "## Phase 1: Search products";
+const SECOND: &str = "## Phase 2: Filter search results";
 
 fn run(root: &path::Path, arguments: &[&str]) -> process::Output {
     process::Command::new(env!("CARGO_BIN_EXE_plan"))
@@ -22,7 +22,7 @@ fn removes_a_phase_renumbers_later_phases_and_backs_up_the_original() {
     fs::write(&file, REFERENCE).expect("write input plan");
     let (prefix, phases) = REFERENCE.split_once(FIRST).expect("first phase");
     let (_, rest) = phases.split_once(SECOND).expect("second phase");
-    let expected = format!("{prefix}## Phase 1: Add troubleshooting guidance{rest}");
+    let expected = format!("{prefix}## Phase 1: Filter search results{rest}");
 
     let preview = run(root, &["remove", "1", "--dry-run"]);
     assert!(preview.status.success(), "{}", stderr(&preview));

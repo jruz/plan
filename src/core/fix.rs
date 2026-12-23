@@ -60,14 +60,25 @@ fn archive(source: &str, blocks: &[markdown::Block<'_>], keep_context: bool) -> 
     format!("{fence}plan-archive\n{source}{newline}{fence}")
 }
 
-pub fn rebuild(source: &str, keep_context: bool) -> Result<String, Error> {
-    let legacy = legacy_header(source);
-    let (mode, start) = if legacy || !source.starts_with("---") {
-        (plan::Mode::Interactive, 0)
-    } else {
-        plan::metadata(source)?
+fn migrate_reviewer(source: &str) -> String {
+    let header: Vec<_> = source.lines().take(3).collect();
+    let (old, new) = match header.as_slice() {
+        ["---", "mode: interactive", "---"] => ("mode: interactive", "reviewer: human"),
+        ["---", "mode: unattended", "---"] => ("mode: unattended", "reviewer: agent"),
+        _ => return source.to_owned(),
     };
-    let blocks = markdown::blocks(source, start)?;
+    source.replacen(old, new, 1)
+}
+
+pub fn rebuild(source: &str, keep_context: bool) -> Result<String, Error> {
+    let migrated = migrate_reviewer(source);
+    let legacy = legacy_header(&migrated);
+    let (reviewer, start) = if legacy || !migrated.starts_with("---") {
+        (plan::Reviewer::Human, 0)
+    } else {
+        plan::metadata(&migrated)?
+    };
+    let blocks = markdown::blocks(&migrated, start)?;
     let mut phases: Vec<Phase> = Vec::new();
     let mut section = Section::Other;
     let mut acceptance_level = None;
@@ -156,7 +167,7 @@ pub fn rebuild(source: &str, keep_context: bool) -> Result<String, Error> {
         }
     }
     let context = archive(source, &blocks, keep_context);
-    render(&phases, &blocker, mode, &context)
+    render(&phases, &blocker, reviewer, &context)
 }
 
 fn acceptance_heading(heading: &str) -> bool {
@@ -233,10 +244,10 @@ fn heading_depth(level: HeadingLevel) -> usize {
 fn render(
     phases: &[Phase],
     blocker: &str,
-    mode: plan::Mode,
+    reviewer: plan::Reviewer,
     context: &str,
 ) -> Result<String, Error> {
-    let mut output = format!("{}\n\n{}\n\n", plan::header(mode), plan::PLAN_HEADING);
+    let mut output = format!("{}\n\n{}\n\n", plan::header(reviewer), plan::PLAN_HEADING);
     if !context.is_empty() {
         output.push_str(context);
         output.push_str("\n\n");
@@ -254,7 +265,7 @@ fn render(
             .chain(&phase.criteria)
             .all(|item| item.starts_with(plan::COMPLETE));
         if !complete {
-            for required in plan::required(mode) {
+            for required in plan::REQUIRED {
                 if criteria
                     .iter()
                     .any(|item| item.get(plan::OPEN.len()..) == Some(required))
