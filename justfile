@@ -42,14 +42,6 @@ example-generate:
     ^chmod 0644 $temporary
     mv --force $temporary PLAN.example.md
 
-skill-sync:
-    rsync \
-        --archive \
-        --delete \
-        --verbose \
-        skills/plan-md/ \
-        ~/dev/projects/agent-config/skills/plan-md/
-
 [positional-arguments]
 release +ARGS:
     nu scripts/release.nu "$@"

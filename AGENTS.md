@@ -56,7 +56,7 @@ Use the local build to check and repair `PLAN.md` files across projects and work
 
 - `skills/plan-md/` is the source of truth for the global `plan-md` skill.
 - Update the skill whenever a command or the PLAN.md format changes.
-- `just skill-sync` replaces the global copy with this one.
+- Home Manager links the skill from the pinned release.
 
 ## Configuration tools
 
