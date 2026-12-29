@@ -1,4 +1,4 @@
-use std::num;
+use crate::utils::phase_id::{self, PhaseId};
 
 use super::markdown;
 use super::plan::{
@@ -11,23 +11,29 @@ pub enum Input<'source> {
     Title(&'source str),
 }
 
-pub fn insert(
-    source: &str,
-    position: num::NonZeroUsize,
-    input: Input<'_>,
-) -> Result<String, Error> {
+pub fn insert(source: &str, position: PhaseId, input: Input<'_>) -> Result<String, Error> {
     let plan = parse(source)?;
-    let position = position.get();
-    let last = plan.phases.len() + 1;
-    if position > last {
-        return Err(Error::Position { position, last });
+    let last = plan.phases.last().map_or(1, |phase| phase.id.major + 1);
+    let group = plan
+        .phases
+        .partition_point(|phase| phase.id.major < position.major);
+    let siblings = plan
+        .phases
+        .iter()
+        .skip(group)
+        .take_while(|phase| phase.id.major == position.major)
+        .count();
+    if position.major > last || position.minor.is_some_and(|minor| minor > siblings + 1) {
+        return Err(Error::Position {
+            position: phase_id::label(position),
+            last,
+        });
     }
-    let offset = if position == last {
-        plan.blocker
-    } else {
-        let following = plan.phases.get(position - 1).ok_or(Error::EditRange)?;
-        following.start
-    };
+    let index = group + position.minor.map_or(0, |minor| minor - 1);
+    let offset = plan
+        .phases
+        .get(index)
+        .map_or(plan.blocker, |phase| phase.start);
     let start = line_start(source, offset)?;
     let newline = if source
         .split_once('\n')
@@ -42,13 +48,33 @@ pub fn insert(
         Input::Title(title) => starter(title, position, newline)?,
     };
     let mut updated = String::new();
-    append(&mut updated, source, 0..start)?;
+    let promote = position.minor == Some(2)
+        && plan
+            .phases
+            .get(group)
+            .is_some_and(|phase| phase.id.minor.is_none());
+    let mut prefix = 0;
+    if promote {
+        let first = plan.phases.get(group).ok_or(Error::EditRange)?;
+        prefix = first.number.end;
+        append(&mut updated, source, 0..prefix)?;
+        updated.push_str(".1");
+    }
+    append(&mut updated, source, prefix..start)?;
     updated.push_str(&new_phase);
     let mut cursor = start;
-    for (index, following) in plan.phases.iter().enumerate().skip(position - 1) {
+    for following in plan.phases.iter().skip(index) {
+        let mut number = following.id;
+        if position.minor.is_none() || siblings == 0 {
+            number.major += 1;
+        } else if number.major == position.major {
+            let next = number.minor.map_or(2, |minor| minor + 1);
+            number.minor = Some(next);
+        } else {
+            break;
+        }
         append(&mut updated, source, cursor..following.number.start)?;
-        let number = index + 2;
-        let digits = number.to_string();
+        let digits = phase_id::label(number);
         updated.push_str(&digits);
         cursor = following.number.end;
     }
@@ -58,7 +84,7 @@ pub fn insert(
     Ok(updated)
 }
 
-fn starter(title: &str, position: usize, newline: &str) -> Result<String, Error> {
+fn starter(title: &str, position: PhaseId, newline: &str) -> Result<String, Error> {
     let title = title.trim();
     if title.is_empty() || title.contains(['\r', '\n']) {
         return Err(Error::Title);
@@ -74,7 +100,7 @@ fn starter(title: &str, position: usize, newline: &str) -> Result<String, Error>
     Ok(text)
 }
 
-fn import(source: &str, position: usize, newline: &str) -> Result<String, Error> {
+fn import(source: &str, position: PhaseId, newline: &str) -> Result<String, Error> {
     let blocks = markdown::blocks(source, 0)?;
     let block = blocks.first().ok_or(Error::FragmentHeading)?;
     let number = block
@@ -83,7 +109,7 @@ fn import(source: &str, position: usize, newline: &str) -> Result<String, Error>
         .and_then(|text| text.split_once(':'))
         .map(|(digits, _)| digits)
         .ok_or(Error::FragmentHeading)?;
-    let Ok(number) = number.parse::<num::NonZeroUsize>() else {
+    let Some(number) = phase_id::read(number) else {
         return Err(Error::FragmentHeading);
     };
     let end = source.len();
@@ -91,7 +117,7 @@ fn import(source: &str, position: usize, newline: &str) -> Result<String, Error>
         end,
         remaining: &blocks,
     };
-    let number = number.get();
+
     let phase = match phase(&mut sections, number) {
         Ok(phase) => phase,
         Err(issue) => return fragment_error(source, issue),
@@ -101,7 +127,7 @@ fn import(source: &str, position: usize, newline: &str) -> Result<String, Error>
     }
     let mut updated = String::new();
     append(&mut updated, source, 0..phase.number.start)?;
-    let digits = position.to_string();
+    let digits = phase_id::label(position);
     updated.push_str(&digits);
     append(&mut updated, source, phase.number.end..end)?;
     separate(&mut updated, newline);

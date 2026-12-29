@@ -2,11 +2,11 @@ mod commands;
 mod core;
 mod utils;
 
-use std::{num, path, process::ExitCode};
+use std::{path, process::ExitCode};
 
 use clap::Parser as _;
 use commands::{check, example, fix, insert, move_phase, prune, remove, reviewer, skill, version};
-use utils::replace_file;
+use utils::{phase_id, replace_file};
 
 const PLAN_FILE: &str = "PLAN.md";
 
@@ -56,7 +56,8 @@ enum EditCommand {
     },
     #[command(about = "Insert a phase and renumber later phases", group(clap::ArgGroup::new("phase-input").required(true).args(["title", "from"])))]
     Insert {
-        position: num::NonZeroUsize,
+        #[arg(value_parser = phase_id::parse)]
+        position: phase_id::PhaseId,
         title: Option<String>,
         #[arg(
             long,
@@ -69,10 +70,12 @@ enum EditCommand {
     },
     #[command(about = "Move a phase to its final position and renumber affected phases")]
     Move {
-        #[arg(help = "Current phase position, starting at 1")]
-        from: num::NonZeroUsize,
-        #[arg(help = "Final phase position, starting at 1")]
-        to: num::NonZeroUsize,
+        #[arg(help = "Current phase ID (N or N.N)")]
+        #[arg(value_parser = phase_id::parse)]
+        from: phase_id::PhaseId,
+        #[arg(help = "Final phase ID (N or N.N)")]
+        #[arg(value_parser = phase_id::parse)]
+        to: phase_id::PhaseId,
         #[arg(long, help = "Print the proposed plan without writing it")]
         dry_run: bool,
     },
@@ -91,8 +94,9 @@ enum EditCommand {
     },
     #[command(about = "Remove a phase and renumber later phases")]
     Remove {
-        #[arg(help = "Phase position, starting at 1")]
-        position: num::NonZeroUsize,
+        #[arg(help = "Phase ID (N or N.N)")]
+        #[arg(value_parser = phase_id::parse)]
+        position: phase_id::PhaseId,
         #[arg(long, help = "Print the proposed plan without writing it")]
         dry_run: bool,
     },
@@ -241,7 +245,7 @@ async fn edit_plan(
 
 async fn insert_phase(
     file: &path::Path,
-    position: num::NonZeroUsize,
+    position: phase_id::PhaseId,
     title: Option<String>,
     from: Option<path::PathBuf>,
     dry_run: bool,

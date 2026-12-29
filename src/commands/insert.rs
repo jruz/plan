@@ -1,4 +1,5 @@
-use std::{io, num, path};
+use crate::utils::phase_id;
+use std::{io, path};
 
 use crate::{
     core::{insert, plan},
@@ -32,7 +33,7 @@ pub enum Error {
 #[tracing::instrument(skip(file, title, from, mode))]
 pub async fn run(
     file: &path::Path,
-    position: num::NonZeroUsize,
+    position: phase_id::PhaseId,
     title: Option<&str>,
     from: Option<&path::Path>,
     mode: replace_file::Mode,

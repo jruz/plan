@@ -148,3 +148,38 @@ fn rejects_invalid_positions_and_inputs_without_writing() {
         assert!(!backups.exists());
     }
 }
+
+#[test]
+fn parallel_groups_survive_plan_edits() {
+    let directory = tempfile::tempdir().expect("create test directory");
+    let root = directory.path();
+    let file = root.join("PLAN.md");
+    fs::write(&file, REFERENCE).expect("write input plan");
+    for args in [
+        &["insert", "2.2", "Sort"][..],
+        &["insert", "2.1", "Page"],
+        &["move", "2.3", "2.1"],
+        &["remove", "2.2"],
+        &["move", "2", "1"],
+        &["fix"],
+        &["check"],
+    ] {
+        let output = run(root, args);
+        assert!(output.status.success(), "{args:?}: {}", stderr(&output));
+    }
+    let edited = fs::read_to_string(&file).expect("read plan");
+    assert_eq!(
+        headings(&edited),
+        [
+            "## Phase 1.1: Sort",
+            "## Phase 1.2: Filter search results",
+            "## Phase 2: Search products"
+        ]
+    );
+    for invalid in ["1", "1.4", "1.1", "1.0", "1.2.1"] {
+        let broken = edited.replace("1.2:", &format!("{invalid}:"));
+        fs::write(&file, broken).expect("write invalid plan");
+        let output = run(root, &["check"]);
+        assert!(!output.status.success(), "{invalid}");
+    }
+}

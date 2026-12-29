@@ -1,4 +1,5 @@
-use std::{iter, num, ops};
+use crate::utils::phase_id::{self, PhaseId};
+use std::{iter, ops};
 
 use pulldown_cmark::HeadingLevel;
 
@@ -19,6 +20,8 @@ pub(in crate::core) const COMPLETE: &str = "- [x] ";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error(" move whole groups by major number or reorder siblings within one group")]
+    CrossGroup,
     #[error(" invalid phase source range")]
     EditRange,
     #[error(" invalid phase fragment at line {0}")]
@@ -36,13 +39,13 @@ pub enum Error {
     #[error(" {endpoint} position {position} is out of range (plan has {count} phases)")]
     MovePosition {
         endpoint: &'static str,
-        position: usize,
+        position: String,
         count: usize,
     },
     #[error(" insertion position {position} is out of range (expected 1 through {last})")]
-    Position { last: usize, position: usize },
+    Position { last: usize, position: String },
     #[error(" removal position {position} is out of range (plan has {count} phases)")]
-    RemovePosition { position: usize, count: usize },
+    RemovePosition { position: String, count: usize },
     #[error("{line}: {message}")]
     Structure { line: usize, message: String },
     #[error(" phase title must be a single non-empty line")]
@@ -77,7 +80,8 @@ pub enum Diagnostic {
 #[derive(serde::Serialize)]
 pub struct Location {
     pub line: usize,
-    pub phase: usize,
+    #[serde(serialize_with = "phase_id::serialize")]
+    pub phase: PhaseId,
 }
 
 #[derive(Clone, Copy)]
@@ -96,7 +100,7 @@ enum Finding {
     },
     Missing {
         missing: Vec<&'static str>,
-        phase: usize,
+        phase: PhaseId,
         offset: usize,
     },
 }
@@ -112,6 +116,7 @@ pub(in crate::core) struct Plan {
 }
 
 pub(in crate::core) struct Phase {
+    pub id: PhaseId,
     pub number: ops::Range<usize>,
     pub removable_todos: Vec<ops::Range<usize>>,
     pub start: usize,
@@ -175,12 +180,13 @@ pub fn change_reviewer(source: &str, reviewer: Reviewer) -> Result<String, Error
     check(&updated)?;
     Ok(updated)
 }
-pub(in crate::core) fn phase_heading_text(number: usize, title: &str) -> String {
+pub(in crate::core) fn phase_heading_text(number: PhaseId, title: &str) -> String {
+    let number = phase_id::label(number);
     format!("{PHASE_PREFIX}{number}: {title}")
 }
 
 pub(in crate::core) fn render_phase(
-    number: usize,
+    number: PhaseId,
     title: &str,
     todos: &[String],
     criteria: &[String],
@@ -247,7 +253,8 @@ pub fn example(reviewer: Reviewer) -> String {
             .chain(requirements)
             .map(|item| format!("{marker}{item}"))
             .collect();
-        let phase = render_phase(index + 1, title, &todos, &criteria, "\n");
+        let id = phase_id::single(index + 1);
+        let phase = render_phase(id, title, &todos, &criteria, "\n");
         output.push_str(&phase);
     }
     output.push_str(BLOCKER);
@@ -330,16 +337,9 @@ pub fn diagnostics(source: &str) -> Result<Vec<Diagnostic>, Error> {
     Ok(diagnostics)
 }
 
-fn read_phase_number(text: &str) -> Option<usize> {
+fn read_phase_number(text: &str) -> Option<PhaseId> {
     let (digits, _) = text.strip_prefix(PHASE_PREFIX)?.split_once(':')?;
-    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    let initial: usize = 0;
-    digits.bytes().try_fold(initial, |number, byte| {
-        let digit = usize::from(byte - b'0');
-        number.checked_mul(10)?.checked_add(digit)
-    })
+    phase_id::read(digits)
 }
 
 pub(in crate::core) fn archived(block: &markdown::Block<'_>) -> bool {
@@ -381,6 +381,7 @@ fn recover(blocks: &[markdown::Block<'_>], end: usize) -> Vec<Finding> {
             blocks
         }
     };
+    let mut sequence = phase_id::Sequence::default();
     let mut ordinal = 0;
     let mut phase_number = None;
     let mut criteria_offset = 0;
@@ -411,8 +412,9 @@ fn recover(blocks: &[markdown::Block<'_>], end: usize) -> Vec<Finding> {
             ordinal += 1;
             todos_done = false;
             phase_number = read_phase_number(block.text);
-            if !phase_heading(block, ordinal) {
-                let message = expected_phase(ordinal);
+            let expected_id = phase_id::advance(&mut sequence, phase_number);
+            if !phase_heading(block, expected_id) {
+                let message = expected_phase(expected_id);
                 finding(
                     &mut findings,
                     block.offset,
@@ -462,7 +464,7 @@ fn recover_block(
     todos_done: bool,
     expected: Expected,
     ordinal: usize,
-    phase_number: Option<usize>,
+    phase_number: Option<PhaseId>,
     criteria_offset: usize,
     block: &markdown::Block<'_>,
     findings: &mut Vec<Finding>,
@@ -530,7 +532,10 @@ fn unexpected(
     findings: &mut Vec<Finding>,
 ) -> Expected {
     let message = match expected {
-        Expected::Phase => expected_phase(ordinal + 1),
+        Expected::Phase => {
+            let next = phase_id::single(ordinal + 1);
+            expected_phase(next)
+        }
         Expected::Todolist => format!("expected `{TODOS}`"),
         Expected::Criteria => format!("expected `{CRITERIA}`"),
         Expected::TodoItems | Expected::CriteriaItems => CHECKLIST.to_string(),
@@ -576,32 +581,59 @@ fn finding(findings: &mut Vec<Finding>, offset: usize, code: &'static str, messa
     findings.push(Finding::Generic { code, violation });
 }
 
-fn expected_phase(number: usize) -> String {
+fn expected_phase(number: PhaseId) -> String {
+    let number = phase_id::label(number);
     format!("expected `{PHASE_PREFIX}{number}: <title>` or `{BLOCKER}`")
 }
 
-pub fn move_phase(
-    source: &str,
-    from: num::NonZeroUsize,
-    to: num::NonZeroUsize,
-) -> Result<Option<String>, Error> {
+pub fn move_phase(source: &str, from: PhaseId, to: PhaseId) -> Result<Option<String>, Error> {
     let plan = parse(source)?;
     let count = plan.phases.len();
-    let from = move_index(from, count, "source")?;
-    let to = move_index(to, count, "destination")?;
-    if from == to {
-        return Ok(None);
-    }
-
     let ends = plan.phases.iter().skip(1).map(|phase| phase.start);
     let blocker = iter::once(plan.blocker);
     let ends = ends.chain(blocker);
-    let mut spans: Vec<_> = plan.phases.iter().zip(ends).collect();
+    let spans: Vec<_> = plan.phases.iter().zip(ends).collect();
+    let groups = from.minor.is_none() && to.minor.is_none();
+    if !groups && (from.major != to.major || from.minor.is_none() || to.minor.is_none()) {
+        return Err(Error::CrossGroup);
+    }
+    let mut spans: Vec<_> = spans
+        .chunk_by(|(left, _), (right, _)| groups && left.id.major == right.id.major)
+        .collect();
+    let locate = |position: PhaseId, endpoint| {
+        spans
+            .iter()
+            .position(|span| {
+                span.first().is_some_and(|(phase, _)| {
+                    if groups {
+                        phase.id.major == position.major
+                    } else {
+                        phase.id == position
+                    }
+                })
+            })
+            .ok_or_else(|| Error::MovePosition {
+                endpoint,
+                position: phase_id::label(position),
+                count,
+            })
+    };
+    let from = locate(from, "source")?;
+    let to = locate(to, "destination")?;
+    if from == to {
+        return Ok(None);
+    }
     let first = from.min(to);
     let last = from.max(to);
     let affected = spans.get_mut(first..=last).ok_or(Error::EditRange)?;
-    let (initial, _) = affected.first().ok_or(Error::EditRange)?;
-    let (_, final_end) = affected.last().ok_or(Error::EditRange)?;
+    let (initial, _) = affected
+        .first()
+        .and_then(|span| span.first())
+        .ok_or(Error::EditRange)?;
+    let (_, final_end) = affected
+        .last()
+        .and_then(|span| span.last())
+        .ok_or(Error::EditRange)?;
     let prefix_end = line_start(source, initial.start)?;
     let suffix_start = line_start(source, *final_end)?;
     if from < to {
@@ -613,34 +645,29 @@ pub fn move_phase(
     let length = source.len();
     let mut updated = String::with_capacity(length);
     append(&mut updated, source, 0..prefix_end)?;
-    for (index, (phase, end)) in affected.iter().enumerate() {
-        let start = line_start(source, phase.start)?;
-        let end = line_start(source, *end)?;
-        append(&mut updated, source, start..phase.number.start)?;
-        let digits = (first + index + 1).to_string();
-        updated.push_str(&digits);
-        append(&mut updated, source, phase.number.end..end)?;
+
+    for (index, span) in affected.iter().enumerate() {
+        for (phase, end) in *span {
+            let start = line_start(source, phase.start)?;
+            let end = line_start(source, *end)?;
+            append(&mut updated, source, start..phase.number.start)?;
+            let id = if groups {
+                PhaseId {
+                    major: first + index + 1,
+                    minor: phase.id.minor,
+                }
+            } else {
+                plan.phases.get(first + index).ok_or(Error::EditRange)?.id
+            };
+            let digits = phase_id::label(id);
+            updated.push_str(&digits);
+            append(&mut updated, source, phase.number.end..end)?;
+        }
     }
     append(&mut updated, source, suffix_start..length)?;
     check(&updated)?;
     let replacement = Some(updated);
     Ok(replacement)
-}
-
-fn move_index(
-    position: num::NonZeroUsize,
-    count: usize,
-    endpoint: &'static str,
-) -> Result<usize, Error> {
-    let position = position.get();
-    if position > count {
-        return Err(Error::MovePosition {
-            endpoint,
-            position,
-            count,
-        });
-    }
-    Ok(position - 1)
 }
 
 pub fn prune(source: &str, todos: bool) -> Result<Option<String>, Error> {
@@ -657,14 +684,16 @@ pub fn prune(source: &str, todos: bool) -> Result<Option<String>, Error> {
     Ok(replacement)
 }
 
-pub fn remove(source: &str, position: num::NonZeroUsize) -> Result<String, Error> {
+pub fn remove(source: &str, position: PhaseId) -> Result<String, Error> {
     let plan = parse(source)?;
     let count = plan.phases.len();
-    let position = position.get();
-    if position > count {
-        return Err(Error::RemovePosition { position, count });
+    if !plan.phases.iter().any(|phase| phase.id == position) {
+        return Err(Error::RemovePosition {
+            position: phase_id::label(position),
+            count,
+        });
     }
-    retain(source, &plan, false, |index, _| index + 1 != position)
+    retain(source, &plan, false, |_, phase| phase.id != position)
 }
 
 fn retain(
@@ -676,7 +705,7 @@ fn retain(
     let length = source.len();
     let mut updated = String::with_capacity(length);
     let mut cursor = 0;
-    let mut number: usize = 1;
+    let mut sequence = phase_id::Sequence::default();
     let mut phases = plan.phases.iter().enumerate().peekable();
     let boundary = if prune_todos {
         heading_start
@@ -693,7 +722,9 @@ fn retain(
         let end = boundary(source, next_heading)?;
         if keep(index, phase) {
             append(&mut updated, source, start..phase.number.start)?;
-            let digits = number.to_string();
+            let id = Some(phase.id);
+            let number = phase_id::advance(&mut sequence, id);
+            let digits = phase_id::label(number);
             updated.push_str(&digits);
             let todos = if prune_todos {
                 phase.removable_todos.as_slice()
@@ -701,7 +732,6 @@ fn retain(
                 &[]
             };
             append_without_todos(&mut updated, source, phase.number.end..end, todos)?;
-            number += 1;
         }
         cursor = end;
     }
@@ -889,12 +919,14 @@ fn validate(sections: &mut Sections<'_, '_>) -> Result<Plan, Violation> {
     {
         sections.remaining = rest;
     }
+    let mut sequence = phase_id::Sequence::default();
     let mut phases = Vec::new();
     while let Some(block) = sections.remaining.first() {
         if heading(block, HeadingLevel::H2, BLOCKER) {
             break;
         }
-        let number = phases.len() + 1;
+        let id = read_phase_number(block.text);
+        let number = phase_id::advance(&mut sequence, id);
         let phase = phase(sections, number)?;
         phases.push(phase);
     }
@@ -915,7 +947,7 @@ fn validate(sections: &mut Sections<'_, '_>) -> Result<Plan, Violation> {
     })
 }
 
-fn phase_heading(block: &markdown::Block<'_>, number: usize) -> bool {
+fn phase_heading(block: &markdown::Block<'_>, number: PhaseId) -> bool {
     let prefix = phase_heading_text(number, "");
     matches!(block.kind, markdown::Kind::Heading(HeadingLevel::H2))
         && block
@@ -927,9 +959,9 @@ fn phase_heading(block: &markdown::Block<'_>, number: usize) -> bool {
 
 pub(in crate::core) fn phase(
     sections: &mut Sections<'_, '_>,
-    number: usize,
+    number: PhaseId,
 ) -> Result<Phase, Violation> {
-    let digits = number.to_string();
+    let digits = phase_id::label(number);
     let message = expected_phase(number);
     let heading = take(sections, &message, |block| phase_heading(block, number))?;
     let (todo_status, todos) = checklist(sections, TODOS)?;
@@ -960,6 +992,7 @@ pub(in crate::core) fn phase(
         .map(|(_, item)| todo_span(item))
         .collect();
     Ok(Phase {
+        id: number,
         number: digits_start..digits_end,
         removable_todos,
         start,

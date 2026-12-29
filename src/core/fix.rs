@@ -1,3 +1,4 @@
+use crate::utils::phase_id;
 use pulldown_cmark::HeadingLevel;
 
 use super::{markdown, plan};
@@ -12,6 +13,7 @@ pub enum Error {
 
 struct Phase {
     criteria: Vec<String>,
+    id: Option<phase_id::PhaseId>,
     title: String,
     todos: Vec<String>,
 }
@@ -116,7 +118,9 @@ pub fn rebuild(source: &str, keep_context: bool) -> Result<String, Error> {
                     } else {
                         phase_title(heading)
                     };
+                    let id = heading_id(heading);
                     phases.push(Phase {
+                        id,
                         criteria: Vec::new(),
                         title: phase_title.to_string(),
                         todos: Vec::new(),
@@ -252,12 +256,12 @@ fn render(
         output.push_str(context);
         output.push_str("\n\n");
     }
-    let mut number: usize = 0;
+    let mut sequence = phase_id::Sequence::default();
     for phase in phases {
         if phase.todos.is_empty() || phase.criteria.is_empty() {
             continue;
         }
-        number += 1;
+        let number = phase_id::advance(&mut sequence, phase.id);
         let mut criteria = phase.criteria.clone();
         let complete = phase
             .todos
@@ -298,6 +302,12 @@ fn render(
     Ok(output)
 }
 
+fn heading_id(heading: &str) -> Option<phase_id::PhaseId> {
+    let rest = heading.strip_prefix("Phase ")?;
+    let (digits, _) = rest.split_once(':')?;
+    phase_id::read(digits)
+}
+
 fn phase_title(heading: &str) -> &str {
     let prefix = plan::PHASE_PREFIX.trim_start_matches("## ");
     if let Some(rest) = heading.strip_prefix(prefix)
@@ -306,9 +316,10 @@ fn phase_title(heading: &str) -> &str {
             .chars()
             .next()
             .is_some_and(|first| first.is_ascii_digit())
-        && number
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric())
+        && (phase_id::read(number).is_some()
+            || number
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric()))
         && !title.trim().is_empty()
     {
         return title.trim();

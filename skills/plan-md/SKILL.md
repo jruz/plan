@@ -21,7 +21,6 @@ Set `reviewer` in the plan front matter: `human` | `orchestrator` | `agent`
 
 - The main coordinating agent reviews the worker changes and approves.
 - The main coordinating agent makes the commit, no push
-- Assigns the next phase to a fresh worker
 
 ### Agent
 
@@ -30,7 +29,6 @@ Set `reviewer` in the plan front matter: `human` | `orchestrator` | `agent`
 - Assign accepted fixes to a fresh worker.
 - The main coordinating agent verifies the fixes and commits without another reviewer pass.
 - Do not push.
-- Assigns the next phase to a fresh worker
 
 ## Plan
 
@@ -39,9 +37,23 @@ Set `reviewer` in the plan front matter: `human` | `orchestrator` | `agent`
 
 ### Phases
 
-- Numbered sequentially from 1
+- Number sequential phases from 1.
+- Split independent work into parallel siblings: `1` → `2.1` and `2.2` → `3`.
+- Start each group at minor 1 and increment without gaps.
+- Never mix a whole phase with siblings of the same major number.
+- Use only one level of grouping.
 - Should have a verifiable outcome
 - Must be cohesive unit of work truly distinct from another
+
+### Parallel execution
+
+- Start each sibling from the same commit in a separate Git worktree.
+- Copy the ignored plan into each worktree.
+- Dispatch a fresh worker per sibling concurrently with its full phase ID.
+- Only the coordinator updates the main plan from worker reports.
+- Review and commit each sibling separately using the selected reviewer.
+- Integrate approved commits in minor order.
+- Verify the combined changes before starting the next major phase.
 
 ### Todolist
 
@@ -81,6 +93,10 @@ Set `reviewer` in the plan front matter: `human` | `orchestrator` | `agent`
 - Use `plan --help` to list commands.
 - Use `plan <command> --help` for command options.
 - Use `plan reviewer <value>` to change the reviewer.
+- Use `plan insert 2.2 <title>` to split phase 2 or insert a sibling.
+- Use `plan move 2 3` to move a whole group.
+- Use `plan move 2.2 2.1` to reorder siblings.
+- Use `plan remove 2.1` to remove one sibling.
 - Use `plan check` to verify the format.
 - Use `plan fix` to repair a plan.
 - Preview changes with `--dry-run`.

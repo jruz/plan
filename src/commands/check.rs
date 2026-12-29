@@ -1,3 +1,4 @@
+use crate::utils::phase_id;
 use std::{io, path};
 
 use crate::core::plan;
@@ -28,7 +29,7 @@ pub const SCHEMA: &str = r##"{
       "properties": {
         "code": {"const": "missing_required_criteria"},
         "missing": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
-        "locations": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["phase", "line"], "properties": {"phase": {"type": "integer", "minimum": 0}, "line": {"type": "integer", "minimum": 1}}}}
+        "locations": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["phase", "line"], "properties": {"phase": {"oneOf": [{"type":"integer","minimum":1},{"type":"string","pattern":"^[1-9][0-9]*[.][1-9][0-9]*$"}]}, "line": {"type": "integer", "minimum": 1}}}}
       }
     },
     "generic": {
@@ -156,16 +157,18 @@ fn phase_ranges(locations: &[plan::Location]) -> String {
         let mut end = start;
         while phases
             .peek()
-            .is_some_and(|next| end.checked_add(1) == Some(*next))
+            .is_some_and(|next| phase_id::consecutive(end, *next))
         {
             if let Some(next) = phases.next() {
                 end = next;
             }
         }
         if start == end {
-            let range = start.to_string();
+            let range = phase_id::label(start);
             ranges.push(range);
         } else {
+            let start = phase_id::label(start);
+            let end = phase_id::label(end);
             let range = format!("{start}–{end}");
             ranges.push(range);
         }

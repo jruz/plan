@@ -1,4 +1,5 @@
-use std::{io, num, path};
+use crate::utils::phase_id;
+use std::{io, path};
 
 use crate::{core::plan, utils::replace_file};
 
@@ -21,8 +22,8 @@ pub enum Error {
 #[tracing::instrument(skip(file, mode))]
 pub async fn run(
     file: &path::Path,
-    from: num::NonZeroUsize,
-    to: num::NonZeroUsize,
+    from: phase_id::PhaseId,
+    to: phase_id::PhaseId,
     mode: replace_file::Mode,
 ) -> Result<replace_file::Outcome, Error> {
     let target = tokio::fs::canonicalize(file).await?;
